@@ -15,6 +15,12 @@ test('triagem limita Safira e encaminha anexos e parcelamento para revisão', ()
   assert.equal(triar({ ...mensagem, subject: 'Saldo outro condomínio' }, '2026-11-28'), null)
   assert.equal(triar(mensagem, '2026-11-29'), null)
 })
+test('acompanhamento do piloto exige assunto administrativo e exclui conteúdo judicial ou anexos', () => {
+  const pedido = { ...mensagem, subject: 'Safira - boleto' }
+  assert.equal(triar(pedido, '2026-11-28').acompanhamento, true)
+  assert.equal(triar({ ...pedido, bodyPreview: 'O processo judicial segue em andamento.' }, '2026-11-28').acompanhamento, false)
+  assert.equal(triar({ ...pedido, hasAttachments: true }, '2026-11-28').acompanhamento, false)
+})
 test('cursor preserva token opaco e recusa outros recursos', () => {
   const pagina = inicioGraph + '&$skiptoken=abc%2B12'
   assert.equal(validarCursor(pagina), pagina)

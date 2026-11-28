@@ -24,18 +24,22 @@ async function importar(banco, env) {
   }
 }
 
-async function registrar(banco, mensagem, somenteVinculadas = false) {
+async function registrar(banco, mensagem, modo = null) {
   const { rows: unidades } = await banco.query(
     'select unidade from espelho_privado.keila_safira_contatos where email=$1 limit 2', [mensagem.email])
   const unidade = unidades.length === 1 ? unidades[0].unidade : null
   const coletar = unidade && mensagem.simples
-  if (somenteVinculadas && !coletar) return false
+  if (modo === 'saldo' && !coletar) return false
+  if (modo === 'acompanhamento' && (!unidade || !mensagem.acompanhamento)) return false
+  const rascunho = modo === 'acompanhamento'
+    ? 'Olá! Recebemos sua solicitação sobre o Safira. Vamos conferir as informações e retornar com a orientação pelo atendimento.' : null
   const motivo = !unidade ? 'Conferir vínculo com a unidade.' :
     coletar ? 'Consulta de saldo ou cotas.' : 'Conferir a solicitação original no Outlook.'
   const resultado = await banco.query(`insert into public.keila_safira_atendimentos
-    (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado)
-    values ($1,$2,$3,$4,$5,$6,$7) on conflict (mensagem_id) do nothing`,
-  [mensagem.id, mensagem.recebido, mensagem.email, mensagem.assunto, unidade, coletar ? 'coleta' : 'revisao', motivo])
+    (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado, rascunho)
+    values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (mensagem_id) do nothing`,
+  [mensagem.id, mensagem.recebido, mensagem.email, mensagem.assunto, unidade, coletar ? 'coleta' : 'revisao',
+    rascunho ? 'Conferir a solicitação administrativa antes de responder.' : motivo, rascunho])
   return resultado.rowCount === 1
 }
 
@@ -44,21 +48,34 @@ async function homologar(banco, env) {
   if (!Number.isFinite(Date.parse(desde))) throw Error('marco_graph_invalido')
   let elegiveis = 0
   let safira = 0
+  const acompanhamentos = []
   for await (const itens of listarPiloto(env, desde)) {
     safira += itens.length
     for (const item of itens) {
       const mensagem = triar(item, desde)
-      if (!mensagem?.simples) continue
+      if (!mensagem?.simples) {
+        if (mensagem?.acompanhamento) acompanhamentos.push(mensagem)
+        continue
+      }
       elegiveis++
       const { rows: [anterior] } = await banco.query(
         'select estado, rascunho is not null as pronto from public.keila_safira_atendimentos where mensagem_id=$1',
         [mensagem.id])
       if (anterior?.pronto ||
-          ((anterior?.estado === 'coleta' || await registrar(banco, mensagem, true)) &&
+          ((anterior?.estado === 'coleta' || await registrar(banco, mensagem, 'saldo')) &&
           await coletar(banco, env, mensagem.id))) {
         console.log('Rascunho do Safira gravado para revisão.')
         return
       }
+    }
+  }
+  for (const mensagem of acompanhamentos) {
+    const { rows: [anterior] } = await banco.query(
+      'select rascunho is not null as pronto from public.keila_safira_atendimentos where mensagem_id=$1',
+      [mensagem.id])
+    if (anterior?.pronto || await registrar(banco, mensagem, 'acompanhamento')) {
+      console.log('Rascunho administrativo de acompanhamento gravado para revisão.')
+      return
     }
   }
   console.log(`Mensagens do Safira no recorte: ${safira}. Consultas simples: ${elegiveis}. Nenhum rascunho gerado.`)

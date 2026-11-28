@@ -23,7 +23,11 @@ export function triar(item, desde) {
   const texto = [assunto, item.bodyPreview].join(' ').normalize('NFD').replace(/\p{Diacritic}/gu, '')
   const simples = item.hasAttachments === false && /\b(saldo|cotas?|debitos?)\b/i.test(assunto.normalize('NFD').replace(/\p{Diacritic}/gu, ''))
     && !/acordo|boleto|pagamento|comprovante|judicial|parcel|anexo|renegoci|multa|proposta|aceito/i.test(texto)
-  return { id: item.id, email, assunto, recebido: item.receivedDateTime, simples }
+  const assuntoNormalizado = assunto.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  const acompanhamento = item.hasAttachments === false &&
+    /\b(saldo|cotas?|debitos?|boletos?|pagamento|negociacao|acordo|parcelas?|quitacao)\b/i.test(assuntoNormalizado) &&
+    !/judici|processo|cojur|citacao|execucao|ajuiz|peticao|oficial de justica|pre.distribuicao/i.test(texto)
+  return { id: item.id, email, assunto, recebido: item.receivedDateTime, simples, acompanhamento }
 }
 
 async function json(url, options) {
@@ -72,15 +76,16 @@ export async function* listarPiloto(env, desde) {
     const pagina = await json(validarCursor(endereco, pasta), { headers })
     if (!Array.isArray(pagina.value)) throw Error('graph_pagina_invalida')
     const itens = pagina.value.filter(item => triar(item, desde))
-    await conferirCorpos(itens, desde, headers)
+    await conferirCorpos(itens, desde, headers, true)
     yield itens
     endereco = pagina['@odata.nextLink']
   }
 }
 
-async function conferirCorpos(itens, desde, headers) {
+async function conferirCorpos(itens, desde, headers, incluirAcompanhamento = false) {
   for (const item of itens) {
-    if (!triar(item, desde)?.simples) continue
+    const mensagem = triar(item, desde)
+    if (!mensagem?.simples && !(incluirAcompanhamento && mensagem?.acompanhamento)) continue
     try {
       const individual = await json(origem + '/v1.0/users/' + caixa + '/messages/' +
         encodeURIComponent(item.id) + '?$select=uniqueBody', {
