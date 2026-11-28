@@ -13,6 +13,7 @@ const motivos = {
   horario_invalido: "Escolha um horário dentro dos próximos sete dias.",
   horario_ainda_nao_chegou: "O horário agendado ainda não chegou.",
   operacao_restrita: "Esta ação exige um administrador.",
+  teste_real_indisponivel: "Este teste já foi aprovado ou expirou.",
   falha_simulacao: "A agenda encontrou uma falha na simulação. Confira o Flow.",
   transicao_invalida: "O Flow mudou de estado. Atualize a lista e tente novamente.",
 };
@@ -123,6 +124,40 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
     }
   }
 
+  const painelReal = administrador ? criar("div", "", secao) : null;
+  const estadosReais = {
+    revisao: "Em revisão", aprovado: "Aprovado manualmente", expirado: "Expirado",
+    pendente: "Na fila do WhatsApp", reservado: "Reservado",
+    aceito_smtp: "Aceito pelo servidor SMTP", recusado: "Recusado pelo SMTP",
+    enviado: "Envio confirmado pelo WhatsApp", incerto: "Resultado a conferir",
+    numero_nao_encontrado: "Número não encontrado",
+  };
+
+  async function carregarTestesReais() {
+    if (!painelReal) return;
+    const testes = await rpc("mensageria_teste_real_safira", {});
+    if (token !== obterToken()) return;
+    painelReal.replaceChildren();
+    if (!testes.length) return;
+    criar("h4", "Teste real supervisionado", painelReal);
+    criar("p", "Confira o texto e aprove cada canal. Após o pareamento, o operador executa somente este teste.", painelReal);
+    for (const teste of testes) {
+      const ficha = criar("details", "", painelReal);
+      criar("summary", (teste.canal === "email" ? "E-mail" : "WhatsApp") + " · " + estadosReais[teste.estado], ficha);
+      criar("p", "Destino autorizado · " + (teste.canal === "whatsapp" ? "+" : "") + teste.destino, ficha);
+      if (teste.canal === "email") criar("p", "Assunto · " + teste.assunto, ficha);
+      criar("p", teste.mensagem, ficha).className = "flows-texto";
+      if (teste.recibo) criar("p", "Recibo · " + teste.recibo, ficha);
+      if (teste.estado === "revisao") {
+        tentar(criar("button", "Aprovar este teste real", ficha), async () => {
+          await rpc("mensageria_teste_real_safira", { aprovar: teste.canal });
+          aviso.textContent = "Aprovação registrada. O envio de teste será executado em separado.";
+          await carregarTestesReais();
+        });
+      }
+    }
+  }
+
   tentar(preparar, async () => {
     const selecao = selecionar();
     if (!selecao) throw new Error("escopo_safira_indisponivel");
@@ -130,6 +165,9 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
     aviso.textContent = "Flow preparado. Abra o item na fila para revisar as mensagens.";
     await carregar();
   });
-  tentar(atualizar, carregar);
+  tentar(atualizar, () => Promise.all([carregar(), carregarTestesReais()]));
   void carregar().catch(() => { aviso.textContent = "A fila do piloto está indisponível."; });
+  void carregarTestesReais().catch(() => {
+    if (painelReal && token === obterToken()) painelReal.textContent = "Não foi possível consultar o teste real.";
+  });
 }
