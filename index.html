@@ -1701,7 +1701,7 @@
           order: "condominio.asc,codigo_condominio.asc,id.asc",
         }) : Promise.resolve([]);
         const cadastro = (modulos.has("captacao") || modulos.has("cadastro") || modulos.has("acordo") || modulos.has("relatorios") || modulos.has("mensageria")) ? consultarEspelho(accessToken, "condominios", {
-          select: "id,nome,administradora,administradora_chave,status,cadastro,espelhamento_automatico,espelhamento_alvos(codigo),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
+          select: "id,nome,administradora,administradora_chave,status,cadastro,espelhamento_automatico,espelhamento_alvos(codigo,administradora),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
         }) : Promise.resolve([]);
         espelhamentoGeral.hidden = !perfil.administrador;
         if (perfil.administrador) void mostrarEspelhamentoGeral(accessToken);

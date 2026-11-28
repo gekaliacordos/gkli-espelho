@@ -2,6 +2,14 @@ const normalizar = valor => String(valor ?? '').normalize('NFD').replace(/\p{Dia
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 export function localizarCadastro(captacao, registros) {
+  const codigo = captacao.codigo_condominio
+  const administradoraCaptada = String(captacao.administradora ?? '').toLowerCase()
+  if (codigo && administradoraCaptada) {
+    const vinculados = registros.filter(registro => registro.espelhamento_alvos?.some(alvo =>
+      alvo.codigo === codigo && String(alvo.administradora ?? '').toLowerCase() === administradoraCaptada))
+    if (vinculados.length === 1) return vinculados[0].cadastro
+    if (vinculados.length > 1) return null
+  }
   const nome = normalizar(captacao.condominio)
   if (!nome) return null
   const candidatos = registros.filter(({ nome: cadastrado, cadastro }) =>
