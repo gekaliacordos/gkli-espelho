@@ -202,7 +202,7 @@
     <p id="status-sessao" role="status"></p>
   </main>
   <script type="module">
-    import { agruparCotas, calcularSimulacao, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
+    import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
     import { calcularRanking, lerReguaRanking } from "./ranking.mjs";
     import { montarMensageria, configurarMensageria } from "./mensageria.mjs";
     import { configurarAdministracao, modulosEspelho } from "./configuracoes.mjs";
@@ -1272,11 +1272,16 @@
       ));
       const tituloCotas = dados.cotasEmAcordoNoRelatorio ? "Recibos no relatório de devedores" : "Cotas em aberto";
       const hoje = hojeEmSaoPaulo();
+      const quitadas = cotasQuitadasPorAcordo(dados);
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
-      listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade)).map(c => [
+      listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
         statusCota(c.vencimento, hoje),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
+      ].filter(Boolean).join(" · ")));
+      listar(listas, "Cotas quitadas por acordo", [...quitadas.values()].filter(c => corresponde(c.unidade)).map(c => [
+        c.unidade, "Recibo " + c.recibo, c.vencimento, "Quitada por acordo",
+        [...c.acordos].map(numero => "Acordo " + numero).join(", "),
       ].filter(Boolean).join(" · ")));
       const conferencia = dados.conferenciaManager;
       const conferenciaGrade = dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass;

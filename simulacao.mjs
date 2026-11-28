@@ -57,7 +57,34 @@ export function statusCota(vencimento, hoje = hojeEmSaoPaulo()) {
   return hoje > vencimentoMensal(vencimento, 60) ? 'Prescrita' : null
 }
 
-const chaveRecibo = cota => JSON.stringify([cota.unidade, cota.recibo])
+export const chaveRecibo = cota => JSON.stringify([cota.unidade, String(cota.recibo)])
+export function cotasQuitadasPorAcordo(dados) {
+  const acordos = new Map()
+  const quitadas = new Map()
+  for (const acordo of dados.acordos ?? []) {
+    if (!acordo.unidade || !acordo.numero) continue
+    const chave = JSON.stringify([acordo.unidade, String(acordo.numero)])
+    const situacao = normalizar(acordo.situacao ?? acordo.status)
+    const quitado = /^(quitado|liquidado|pago|acordo pago|quitado (conforme|pelas) parcelas exibidas)$/.test(situacao)
+    acordos.set(chave, (acordos.get(chave) ?? true) && quitado)
+  }
+  function registrar(cota, numero) {
+    if (!cota.unidade || !cota.recibo || !numero) return
+    if (!acordos.get(JSON.stringify([cota.unidade, String(numero)]))) return
+    const chave = chaveRecibo(cota)
+    const registro = quitadas.get(chave) ?? { ...cota, acordos: new Set() }
+    registro.acordos.add(String(numero))
+    quitadas.set(chave, registro)
+  }
+  for (const acordo of dados.acordos ?? []) {
+    for (const cota of acordo.cotas ?? []) registrar({ ...cota, unidade: acordo.unidade }, acordo.numero)
+  }
+  for (const cota of [...(dados.cotas ?? []), ...(dados.cotasEmAcordoNoRelatorio ?? [])]) {
+    registrar(cota, cota.acordoOrigem)
+  }
+  return quitadas
+}
+
 export function agruparCotas(dados, hoje, diasRegua) {
   const bloqueadas = new Set([
     ...(dados.cotasEmAcordoNoRelatorio ?? []),
