@@ -52,6 +52,11 @@ export function vencimentoMensal(inicio, meses, diaMensal) {
   return iso(data)
 }
 
+export function statusCota(vencimento, hoje = hojeEmSaoPaulo()) {
+  if (!dataCivilValida(vencimento)) return null
+  return hoje > vencimentoMensal(vencimento, 60) ? 'Prescrita' : null
+}
+
 const chaveRecibo = cota => JSON.stringify([cota.unidade, cota.recibo])
 export function agruparCotas(dados, hoje, diasRegua) {
   const bloqueadas = new Set([
@@ -67,7 +72,10 @@ export function agruparCotas(dados, hoje, diasRegua) {
     if (cota.acordoOrigem || bloqueadas.has(chaveRecibo(cota)) || !cota.unidade || !cota.recibo
       || !/^\d{4}-\d{2}-\d{2}$/.test(cota.vencimento ?? '') || !Number.isSafeInteger(valor) || valor <= 0) continue
     const cotas = unidades.get(cota.unidade) ?? new Map()
-    cotas.set(chaveRecibo(cota), { ...cota, valor, regular: cota.vencimento > limiteRegua })
+    cotas.set(chaveRecibo(cota), {
+      ...cota, valor, regular: cota.vencimento > limiteRegua,
+      statusCobranca: statusCota(cota.vencimento, hoje),
+    })
     unidades.set(cota.unidade, cotas)
   }
   return new Map([...unidades].sort(([a], [b]) => a.localeCompare(b, 'pt-BR', { numeric: true }))
