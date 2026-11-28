@@ -1278,16 +1278,19 @@
       const tituloCotas = dados.cotasEmAcordoNoRelatorio ? "Recibos no relatório de devedores" : "Cotas em aberto";
       const hoje = hojeEmSaoPaulo();
       const limiteRegular = regua ? somarDias(posicao, -regua.inicio) : null;
+      const limiteAtiva = regua ? somarDias(posicao, -regua.fim) : null;
+      const statusDaRegua = cota => {
+        if (!limiteRegular || !dataCivilValida(cota.vencimento) || !(cota.valores.at(-1) > 0)) return null;
+        if (cota.vencimento > limiteRegular) return "Regular";
+        return cota.vencimento > limiteAtiva ? "Ativa" : null;
+      };
       const quitadas = cotasQuitadasPorAcordo(dados);
       const emAcordo = cotasVinculadasPorSituacao(dados, acordoEmAndamento);
       for (const recibo of quitadas.keys()) emAcordo.delete(recibo);
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
       listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c)) && !emAcordo.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
-        statusCota(c.vencimento, hoje) ?? (
-          limiteRegular && dataCivilValida(c.vencimento) && c.vencimento > limiteRegular && c.valores.at(-1) > 0
-            ? "Regular" : null
-        ),
+        statusCota(c.vencimento, hoje) ?? statusDaRegua(c),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
       ].filter(Boolean).join(" · ")));
       for (const [titulo, status, cotas] of [
