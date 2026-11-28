@@ -125,6 +125,9 @@ async function main(env) {
 }
 
 main(process.env).catch(erro => {
-  console.error(/^(graph|banco|marco|cursor)_[a-z_0-9]+$/.test(erro.message) ? erro.message : 'keila_execucao_interrompida')
+  const codigo = erro.code ?? erro.cause?.code
+  const diagnostico = /^(graph|banco|marco|cursor)_[a-z_0-9]+$/.test(erro.message) ? erro.message :
+    /^[A-Z0-9_]{5,40}$/.test(codigo ?? '') ? 'keila_falha_' + codigo : 'keila_execucao_interrompida'
+  console.error(diagnostico)
   process.exitCode = 1
 })
