@@ -9,6 +9,10 @@ on:
       desde:
         description: Início do recorte para o teste com rascunho (data ISO)
         type: string
+      mensagem_6:
+        description: Testar somente a mensagem do Safira de 11/11 às 08h46
+        type: boolean
+        default: false
   schedule:
     - cron: '12,42 * * * *'
 permissions:
@@ -51,6 +55,7 @@ jobs:
     env:
       KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO }}
       KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO }}
+      KEILA_MENSAGEM_6: ${{ inputs.mensagem_6 }}
       KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' }}
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
       KEILA_GRAPH_DESDE: ${{ inputs.desde || vars.KEILA_GRAPH_DESDE }}
