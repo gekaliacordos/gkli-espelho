@@ -13,6 +13,7 @@ const motivos = {
   horario_invalido: "Escolha um horário dentro dos próximos sete dias.",
   horario_ainda_nao_chegou: "O horário agendado ainda não chegou.",
   operacao_restrita: "Esta ação exige um administrador.",
+  falha_simulacao: "A agenda encontrou uma falha na simulação. Confira o Flow.",
   transicao_invalida: "O Flow mudou de estado. Atualize a lista e tente novamente.",
 };
 
@@ -79,6 +80,7 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
         `${flow.mensagens.length} mensagem(ns)`, dataHora.format(new Date(flow.criado_em))].join(" · "), painel);
       criar("p", "Captação de " + dataHora.format(new Date(flow.captado_em)), painel);
       if (flow.agendado_em) criar("p", "Agenda · " + dataHora.format(new Date(flow.agendado_em)) + " (São Paulo)", painel);
+      if (flow.estado === "agendado") criar("p", "A simulação roda automaticamente a partir do horário agendado.", painel);
       if (flow.motivo) criar("p", motivos[flow.motivo] ?? "Caso impedido na revalidação.", painel);
       for (const item of flow.mensagens) {
         const mensagem = criar("details", "", painel);
@@ -91,7 +93,8 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
       if (flow.eventos.length) {
         const historico = criar("details", "", painel);
         criar("summary", "Histórico", historico);
-        for (const evento of flow.eventos) criar("p", dataHora.format(new Date(evento.em)) + " · " + estados[evento.estado], historico);
+        for (const evento of flow.eventos) criar("p", dataHora.format(new Date(evento.em)) + " · " + estados[evento.estado] +
+          (evento.origem === "agenda" ? " · Agenda automática" : ""), historico);
       }
       if (!administrador) continue;
       const acoes = criar("div", "", painel);
@@ -111,7 +114,6 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
         tentar(criar("button", "Aprovar para agora", acoes), () => operar("agendar", new Date().toISOString()));
       }
       if (flow.estado === "agendado") {
-        tentar(criar("button", "Executar simulação", acoes), () => operar("simular"));
         tentar(criar("button", "Pausar", acoes), () => operar("pausar"));
       }
       if (["revisao", "agendado", "pausado", "impedido"].includes(flow.estado)) {
