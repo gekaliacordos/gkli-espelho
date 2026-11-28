@@ -58,23 +58,21 @@ export function statusCota(vencimento, hoje = hojeEmSaoPaulo()) {
 }
 
 export const chaveRecibo = cota => JSON.stringify([cota.unidade, String(cota.recibo)])
-export function cotasQuitadasPorAcordo(dados) {
+export function cotasVinculadasPorSituacao(dados, correspondeSituacao) {
   const acordos = new Map()
-  const quitadas = new Map()
+  const vinculadas = new Map()
   for (const acordo of dados.acordos ?? []) {
     if (!acordo.unidade || !acordo.numero) continue
     const chave = JSON.stringify([acordo.unidade, String(acordo.numero)])
-    const situacao = normalizar(acordo.situacao ?? acordo.status)
-    const quitado = /^(quitado|liquidado|pago|acordo pago|quitado (conforme|pelas) parcelas exibidas)$/.test(situacao)
-    acordos.set(chave, (acordos.get(chave) ?? true) && quitado)
+    acordos.set(chave, (acordos.get(chave) ?? true) && correspondeSituacao(acordo))
   }
   function registrar(cota, numero) {
     if (!cota.unidade || !cota.recibo || !numero) return
     if (!acordos.get(JSON.stringify([cota.unidade, String(numero)]))) return
     const chave = chaveRecibo(cota)
-    const registro = quitadas.get(chave) ?? { ...cota, acordos: new Set() }
+    const registro = vinculadas.get(chave) ?? { ...cota, acordos: new Set() }
     registro.acordos.add(String(numero))
-    quitadas.set(chave, registro)
+    vinculadas.set(chave, registro)
   }
   for (const acordo of dados.acordos ?? []) {
     for (const cota of acordo.cotas ?? []) registrar({ ...cota, unidade: acordo.unidade }, acordo.numero)
@@ -82,7 +80,14 @@ export function cotasQuitadasPorAcordo(dados) {
   for (const cota of [...(dados.cotas ?? []), ...(dados.cotasEmAcordoNoRelatorio ?? [])]) {
     registrar(cota, cota.acordoOrigem)
   }
-  return quitadas
+  return vinculadas
+}
+
+export function cotasQuitadasPorAcordo(dados) {
+  return cotasVinculadasPorSituacao(dados, acordo => {
+    const situacao = normalizar(acordo.situacao ?? acordo.status)
+    return /^(quitado|liquidado|pago|acordo pago|quitado (conforme|pelas) parcelas exibidas)$/.test(situacao)
+  })
 }
 
 export function agruparCotas(dados, hoje, diasRegua) {
