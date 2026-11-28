@@ -203,7 +203,7 @@
   </main>
   <script type="module">
     import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, cotasVinculadasPorSituacao, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
-    import { acordoEmAndamento, calcularRanking, lerReguaRanking } from "./ranking.mjs";
+    import { acordoEmAndamento, calcularRanking, ehAcordoJudicial, lerReguaRanking } from "./ranking.mjs";
     import { montarMensageria, configurarMensageria } from "./mensageria.mjs";
     import { configurarAdministracao, modulosEspelho } from "./configuracoes.mjs";
     const authUrl = "https://jrctpldzavctwaqiepul.supabase.co/auth/v1";
@@ -1295,7 +1295,7 @@
       const conferenciaGrade = dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass;
       if (!dados.cobertura || dados.acordosCaptadosEm) listar(listas, "Acordos", dados.acordos.filter(a => corresponde(a.unidade)).map(a => {
         const linha = [
-          a.unidade, "Acordo " + a.numero, a.situacao,
+          a.unidade, "Acordo " + a.numero, ehAcordoJudicial(a) ? "Judicial" : null, a.situacao,
           a.total == null ? null : moeda.format(a.total / 100),
           a.parcelas ? a.parcelas.length + " parcelas" : null, a.cotas ? a.cotas.length + " cotas vinculadas" : null,
           a.saldo == null ? null : (a.situacaoNaCaptacao ? "Saldo na captação " : "Saldo ") + moeda.format(a.saldo / 100),
@@ -1330,15 +1330,16 @@
         const administradora = dados.conferenciaVerti ? "Verti" : dados.conferenciaVillagua ? "Villágua" : "Atipass";
         if (historico.length) listar(listas, "Histórico " + administradora + " · " + dataHora.format(new Date(conferidoEm)),
           historico.map(a => mostrarFichaAcordo(a,
-            [a.unidade, "Acordo " + a.numero, "Ausente na grade", a.situacao].filter(Boolean).join(" · ")
+            [a.unidade, "Acordo " + a.numero, ehAcordoJudicial(a) ? "Judicial" : null, "Ausente na grade", a.situacao].filter(Boolean).join(" · ")
           ))
         );
       }
     }
 
     function mostrarFichaManager(ficha) {
-      const rotulo = ficha.unidade + " · Acordo " + ficha.numero;
       const acordo = ficha.acordo;
+      const judicial = ehAcordoJudicial(ficha) || ehAcordoJudicial(acordo);
+      const rotulo = ficha.unidade + " · Acordo " + ficha.numero + (judicial ? " · Judicial" : "");
       if (!acordo) return rotulo + " · Ausente na grade em aberto";
 
       return mostrarFichaAcordo(acordo, rotulo + " · " + acordo.situacao);

@@ -8,6 +8,10 @@ const chaveAcordo = ({ unidade, numero }) => JSON.stringify([unidade, String(num
 const centavos = valor => Number.isSafeInteger(valor) && valor >= 0
 const normalizar = valor => String(valor ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase()
 
+export function ehAcordoJudicial(acordo) {
+  return acordo?.judicial === true || normalizar(acordo?.tipo ?? acordo?.classificacao) === 'judicial'
+}
+
 export function lerReguaRanking(cadastro) {
   const inicio = cadastro?.dias_apos_vencimento_regua ?? cadastro?.inicio_cobranca_dias
   const duracao = cadastro?.dias_cobranca_ativa
@@ -32,7 +36,7 @@ export function calcularRanking(captacao, regua, { incluirCotasParaPrevia = fals
     acordos.set(chaveAcordo(acordo), {
       ...acordo,
       saldo: centavos(acordo.saldo) ? acordo.saldo : null,
-      judicial: acordo.judicial === true || normalizar(acordo.tipo ?? acordo.classificacao) === 'judicial',
+      judicial: ehAcordoJudicial(acordo),
       recibos: new Set(),
     })
   }
