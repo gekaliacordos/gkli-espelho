@@ -7,6 +7,12 @@ export const inicioGraph = origem + prefixo + '?' + new URLSearchParams({
   '$select': campos,
 })
 
+export function iniciarDelta(desde) {
+  const url = new URL(inicioGraph)
+  url.searchParams.set('$filter', 'receivedDateTime ge ' + new Date(desde).toISOString())
+  return url.href
+}
+
 export function validarCursor(endereco, caminho = prefixo) {
   const url = new URL(endereco)
   if (url.origin !== origem || decodeURIComponent(url.pathname).toLowerCase() !== caminho.toLowerCase()
@@ -17,16 +23,19 @@ export function validarCursor(endereco, caminho = prefixo) {
 export function triar(item, desde) {
   const email = item.from?.emailAddress?.address?.trim().toLowerCase()
   const assunto = item.subject?.trim()
-  if (item['@removed'] || item.isDraft || !email || email === caixa || !assunto || !/\bsafira\b/i.test(assunto)
+  if (/^\s*(?:n[aã]o [eé] poss[ií]vel entregar|undeliverable|delivery status notification):/i.test(assunto ?? '') || item['@removed'] || item.isDraft || !email || email === caixa || !assunto || !/\bsafira\b/i.test(assunto)
       || !item.id || !Number.isFinite(Date.parse(item.receivedDateTime))
       || Date.parse(item.receivedDateTime) < Date.parse(desde)) return null
   const texto = [assunto, item.bodyPreview].join(' ').normalize('NFD').replace(/\p{Diacritic}/gu, '')
-  const simples = item.hasAttachments === false && /\b(saldo|cotas?|debitos?)\b/i.test(assunto.normalize('NFD').replace(/\p{Diacritic}/gu, ''))
-    && !/acordo|boleto|pagamento|comprovante|judicial|parcel|anexo|renegoci|multa|proposta|aceito/i.test(texto)
   const assuntoNormalizado = assunto.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  const judicial = /\bjudici|processo|cojur|citacao|execucao|ajuiz|peticao|oficial de justica|pre.distribuicao/i.test(texto)
+  const pendencia = /\b(?:pendencias?|regularizacao)\b/i.test(assuntoNormalizado)
+  const simples = item.hasAttachments === false && !judicial && (pendencia ||
+    (/\b(saldo|cotas?|debitos?)\b/i.test(assuntoNormalizado) &&
+    !/acordo|boleto|pagamento|comprovante|parcel|anexo|renegoci|multa|proposta|aceito/i.test(texto)))
   const acompanhamento = item.hasAttachments === false &&
     /\b(saldo|cotas?|debitos?|boletos?|pagamento|negociacao|acordo|parcelas?|quitacao)\b/i.test(assuntoNormalizado) &&
-    !/judici|processo|cojur|citacao|execucao|ajuiz|peticao|oficial de justica|pre.distribuicao/i.test(texto)
+    !judicial
   return { id: item.id, email, assunto, recebido: item.receivedDateTime, simples, acompanhamento }
 }
 

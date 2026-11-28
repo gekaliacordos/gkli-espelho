@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { inicioGraph, validarCursor, triar, paginaGraph } from './graph.mjs'
-import { prepararSaldo, precisaPortal } from './rascunho.mjs'
+import { prepararSaldo, prepararPendencia, precisaPortal } from './rascunho.mjs'
 
 const mensagem = {
   id: 'IdImutavel', subject: 'Safira - consulta de saldo', hasAttachments: false,
@@ -44,7 +44,7 @@ test('consulta portal só após sete dias completos', () => {
   const base = { captadoEm: '2026-11-21T12:00:00Z' }
   assert.equal(precisaPortal(base, '2026-11-28T12:00:00Z'), false)
   assert.equal(precisaPortal(base, '2026-11-28T12:00:01Z'), true)
-  assert.equal(precisaPortal({ ...base, revisao: true }, '2026-11-29T12:00:00Z'), false)
+  assert.equal(precisaPortal({ ...base, revisao: true }, '2026-11-29T12:00:00Z'), true)
 })
 test('concilia recibos, vencimentos e valores e sinaliza divergência', () => {
   const agora = '2026-11-28T12:00:00Z'
@@ -54,4 +54,26 @@ test('concilia recibos, vencimentos e valores e sinaliza divergência', () => {
   assert.match(prepararSaldo(base, { cotas: [cota] }, agora).motivo, /conciliadas/)
   assert.equal(prepararSaldo(base, { cotas: [] }, agora).rascunho, undefined)
   assert.equal(prepararSaldo({ ...base, revisao: true }, null, agora).rascunho, undefined)
+})
+
+test('pendência do Safira gera cotas, parcelas pagas e a pagar com posição recente', () => {
+  const pendencia = { ...mensagem, subject: 'Pendência Condomínio Safira' }
+  assert.equal(triar(pendencia, '2026-11-28').simples, true)
+  assert.equal(triar({ ...pendencia, bodyPreview: 'Processo judicial.' }, '2026-11-28').simples, false)
+  assert.equal(triar({ ...pendencia, subject: 'Não é possível entregar: ' + pendencia.subject }, '2026-11-28'), null)
+  const agora = '2026-11-28T20:20:00Z'
+  const acordo = { numero: '1414652', situacao: 'Em Andamento', tipo: 'Amigável', pago: 500, saldo: 87366, total: 87866,
+    parcelas: [
+      { numero: 1, valor: 500, situacao: 'Contabilizado', vencimento: '2026-10-30', pagamento: '2026-10-30' },
+      { numero: 2, valor: 87366, situacao: 'Pendente', vencimento: '2026-11-30' },
+    ] }
+  const base = { captadoEm: '2026-11-24T22:17:52Z', cotas: [], acordos: [acordo] }
+  const { rascunho } = prepararPendencia(base, null, agora)
+  assert.match(rascunho, /Não constam cotas em aberto/)
+  assert.match(rascunho, /Paga em 30\/10\/2026/)
+  assert.match(rascunho, /873,66.*Pendente.*30\/11\/2026/)
+  const antiga = { ...base, captadoEm: '2026-11-20T10:00:00Z' }
+  assert.equal(prepararPendencia(antiga, null, agora).rascunho, undefined)
+  assert.match(prepararPendencia(antiga, { ...base, consultadoEm: agora }, agora).motivo, /conciliadas/)
+  assert.match(prepararPendencia(antiga, { ...base, acordos: [] }, agora).motivo, /Divergência/)
 })
