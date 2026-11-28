@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { inicioGraph, lerMensagemEscolhida, listarPiloto, paginaGraph, triar } from './graph.mjs'
+import { inicioGraph, listarPiloto, paginaGraph, triar } from './graph.mjs'
 import { prepararSaldo, precisaPortal } from './rascunho.mjs'
 
 async function importar(banco, env) {
@@ -124,43 +124,6 @@ async function coletar(banco, env, mensagemId = null) {
   return gerouRascunho
 }
 
-async function testarMensagemEscolhida(banco, env) {
-  const mensagem = await lerMensagemEscolhida(env, 'Pendência Condomínio Safira', '2026-11-11T11:46:43Z')
-  const texto = mensagem.corpo.normalize('NFD').replace(/\p{Diacritic}/gu, '')
-  if (/judici|cojur|citacao|ajuiz|peticao|oficial de justica|pre.distribuicao|processo.{0,40}\d{6,}/i.test(texto))
-    throw Error('graph_mensagem_judicial')
-  const { rows: [anterior] } = await banco.query(
-    'select estado, rascunho is not null as pronto from public.keila_safira_atendimentos where mensagem_id=$1',
-    [mensagem.id])
-  if (anterior?.pronto) {
-    console.log('Rascunho da mensagem selecionada disponível para revisão.')
-    return
-  }
-  const saldo = /\b(saldo|cotas?|debitos?)\b/i.test(texto) &&
-    !/acordo|boleto|pagamento|comprovante|parcel|anexo|renegoci|multa|proposta|aceito/i.test(texto)
-  if (saldo) {
-    if (anterior?.estado !== 'coleta' && !await registrar(banco, {...mensagem, simples: true}, 'saldo'))
-      throw Error('banco_mensagem_sem_vinculo_unico')
-    if (await coletar(banco, env, mensagem.id)) {
-      console.log('Rascunho de saldo da mensagem selecionada gravado para revisão.')
-      return
-    }
-  }
-  const rascunho = 'Olá! Recebemos sua mensagem sobre a pendência do Condomínio Safira. Vamos conferir a situação da unidade e retornar com a orientação pelo atendimento.'
-  const { rowCount } = await banco.query(`
-    insert into public.keila_safira_atendimentos
-      (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado, rascunho)
-    select $1,$2,$3,$4,min(unidade),'revisao','Conferir a solicitação administrativa antes de responder.',$5
-    from espelho_privado.keila_safira_contatos where email=$3 having count(*)=1
-    on conflict (mensagem_id) do update set estado='revisao', rascunho=excluded.rascunho
-    where keila_safira_atendimentos.rascunho is null
-      and keila_safira_atendimentos.unidade=excluded.unidade
-      and keila_safira_atendimentos.remetente=excluded.remetente`,
-  [mensagem.id, mensagem.recebido, mensagem.email, mensagem.assunto, rascunho])
-  if (!rowCount) throw Error('banco_mensagem_sem_vinculo_unico')
-  console.log('Rascunho de acompanhamento da mensagem selecionada gravado para revisão.')
-}
-
 async function main(env) {
   if (env.KEILA_GRAPH_ATIVO !== 'true' && env.KEILA_PROCESSAMENTO_ATIVO !== 'true') return
   if (!env.KEILA_DATABASE_URL) throw Error('banco_configuracao_incompleta')
@@ -170,8 +133,6 @@ async function main(env) {
     const { rows: [{ reservado }] } = await banco.query(
       "select pg_try_advisory_lock(hashtext('espelhar_keila_safira')) as reservado")
     if (!reservado) throw Error('banco_piloto_em_execucao')
-    if (env.KEILA_HOMOLOGACAO === 'true' && env.KEILA_MENSAGEM_6 === 'true')
-      return await testarMensagemEscolhida(banco, env)
     if (env.KEILA_HOMOLOGACAO === 'true') return await homologar(banco, env)
     if (env.KEILA_GRAPH_ATIVO === 'true') await importar(banco, env)
     if (env.KEILA_PROCESSAMENTO_ATIVO === 'true') await coletar(banco, env)

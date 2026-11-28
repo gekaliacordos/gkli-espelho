@@ -101,24 +101,3 @@ async function conferirCorpos(itens, desde, headers, incluirAcompanhamento = fal
     }
   }
 }
-
-export async function lerMensagemEscolhida(env, assunto, recebido) {
-  const instante = Date.parse(recebido)
-  const headers = { Authorization: 'Bearer ' + await tokenGraph(env),
-    Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
-  const filtro = new URLSearchParams({ '$select': campos,
-    '$filter': 'receivedDateTime ge ' + new Date(instante).toISOString() +
-      ' and receivedDateTime lt ' + new Date(instante + 1000).toISOString() })
-  const pagina = await json(origem + pasta + '?' + filtro, { headers })
-  if (!Array.isArray(pagina.value) || pagina['@odata.nextLink']) throw Error('graph_resultado_ambiguo')
-  const itens = pagina.value.filter(item => item.subject === assunto && Date.parse(item.receivedDateTime) === instante)
-  if (itens.length !== 1 || !triar(itens[0], recebido)) throw Error('graph_mensagem_escolhida_indisponivel')
-  const [item] = itens
-  if (item.hasAttachments !== false) throw Error('graph_mensagem_escolhida_com_anexo')
-  const individual = await json(origem + '/v1.0/users/' + caixa + '/messages/' +
-    encodeURIComponent(item.id) + '?$select=uniqueBody', { headers })
-  const corpo = individual.uniqueBody
-  if (corpo?.contentType?.toLowerCase() !== 'text' || !corpo.content?.trim() || corpo.content.length > 12000)
-    throw Error('graph_corpo_indisponivel')
-  return { ...triar(item, recebido), corpo: corpo.content }
-}
