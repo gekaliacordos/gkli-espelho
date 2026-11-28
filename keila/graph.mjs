@@ -1,13 +1,15 @@
 const caixa = 'keila@gekali.com.br'
-const prefixo = '/v1.0/users/' + caixa + '/mailFolders/inbox/messages/delta'
+const pasta = '/v1.0/users/' + caixa + '/mailFolders/inbox/messages'
+const prefixo = pasta + '/delta'
+const campos = 'id,subject,from,receivedDateTime,isDraft,hasAttachments,bodyPreview'
 const origem = 'https://graph.microsoft.com'
 export const inicioGraph = origem + prefixo + '?' + new URLSearchParams({
-  '$select': 'id,subject,from,receivedDateTime,isDraft,hasAttachments,bodyPreview',
+  '$select': campos,
 })
 
-export function validarCursor(endereco) {
+export function validarCursor(endereco, caminho = prefixo) {
   const url = new URL(endereco)
-  if (url.origin !== origem || decodeURIComponent(url.pathname).toLowerCase() !== prefixo.toLowerCase()
+  if (url.origin !== origem || decodeURIComponent(url.pathname).toLowerCase() !== caminho.toLowerCase()
       || url.username || url.password || url.hash) throw Error('cursor_fora_do_escopo')
   return url.href
 }
@@ -55,7 +57,29 @@ export async function paginaGraph(env, cursor, desde) {
   const pagina = await json(validarCursor(cursor), { headers })
   if (!Array.isArray(pagina.value)) throw Error('graph_pagina_invalida')
   const proxima = validarCursor(pagina['@odata.nextLink'] ?? pagina['@odata.deltaLink'])
-  for (const item of pagina.value) {
+  await conferirCorpos(pagina.value, desde, headers)
+  return { itens: pagina.value, cursor: proxima }
+}
+
+export async function* listarPiloto(env, desde) {
+  const headers = { Authorization: 'Bearer ' + await tokenGraph(env), Prefer: 'IdType="ImmutableId"' }
+  const parametros = new URLSearchParams({
+    '$select': campos, '$top': '75', '$filter': 'receivedDateTime ge ' + new Date(desde).toISOString(),
+    '$orderby': 'receivedDateTime desc',
+  })
+  let endereco = origem + pasta + '?' + parametros
+  for (let i = 0; endereco && i < 8; i++) {
+    const pagina = await json(validarCursor(endereco, pasta), { headers })
+    if (!Array.isArray(pagina.value)) throw Error('graph_pagina_invalida')
+    const itens = pagina.value.filter(item => triar(item, desde))
+    await conferirCorpos(itens, desde, headers)
+    yield itens
+    endereco = pagina['@odata.nextLink']
+  }
+}
+
+async function conferirCorpos(itens, desde, headers) {
+  for (const item of itens) {
     if (!triar(item, desde)?.simples) continue
     try {
       const individual = await json(origem + '/v1.0/users/' + caixa + '/messages/' +
@@ -71,5 +95,4 @@ export async function paginaGraph(env, cursor, desde) {
       item.hasAttachments = true
     }
   }
-  return { itens: pagina.value, cursor: proxima }
 }

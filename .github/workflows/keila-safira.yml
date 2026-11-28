@@ -6,6 +6,9 @@ on:
         description: Validar acesso à Caixa de Entrada sem importar mensagens
         type: boolean
         default: true
+      desde:
+        description: Início do recorte para o teste com rascunho (data ISO)
+        type: string
   schedule:
     - cron: '12,42 * * * *'
 permissions:
@@ -41,17 +44,18 @@ jobs:
             }
           '
   piloto:
-    if: github.ref == 'refs/heads/main' && !inputs.somente_graph && (vars.KEILA_GRAPH_ATIVO == 'true' || vars.KEILA_PROCESSAMENTO_ATIVO == 'true')
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.somente_graph) || (github.event_name == 'schedule' && (vars.KEILA_GRAPH_ATIVO == 'true' || vars.KEILA_PROCESSAMENTO_ATIVO == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: keila-safira
     env:
-      KEILA_GRAPH_ATIVO: ${{ vars.KEILA_GRAPH_ATIVO }}
-      KEILA_PROCESSAMENTO_ATIVO: ${{ vars.KEILA_PROCESSAMENTO_ATIVO }}
+      KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO }}
+      KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO }}
+      KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' }}
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
-      KEILA_GRAPH_DESDE: ${{ vars.KEILA_GRAPH_DESDE }}
-      KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID }}
-      KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID }}
+      KEILA_GRAPH_DESDE: ${{ inputs.desde || vars.KEILA_GRAPH_DESDE }}
+      KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
+      KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID || '5eaaf6fd-9b44-4890-8c45-ad6112f7e900' }}
       KEILA_GRAPH_CLIENT_SECRET: ${{ secrets.KEILA_GRAPH_CLIENT_SECRET }}
       KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
       LELLO_SAFIRA_USUARIO: ${{ secrets.LELLO_SAFIRA_USUARIO }}
@@ -63,6 +67,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - if: vars.KEILA_PROCESSAMENTO_ATIVO == 'true' && vars.KEILA_PORTAL_ATIVO != 'false'
+      - if: env.KEILA_PROCESSAMENTO_ATIVO == 'true' && env.KEILA_PORTAL_ATIVO != 'false' && env.LELLO_SAFIRA_USUARIO != '' && env.LELLO_SAFIRA_SENHA != ''
         run: npx playwright install --with-deps chrome
       - run: node keila/executar.mjs
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
