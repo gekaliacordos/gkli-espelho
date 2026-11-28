@@ -202,8 +202,8 @@
     <p id="status-sessao" role="status"></p>
   </main>
   <script type="module">
-    import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
-    import { calcularRanking, lerReguaRanking } from "./ranking.mjs";
+    import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, cotasVinculadasPorSituacao, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
+    import { acordoEmAndamento, calcularRanking, lerReguaRanking } from "./ranking.mjs";
     import { montarMensageria, configurarMensageria } from "./mensageria.mjs";
     import { configurarAdministracao, modulosEspelho } from "./configuracoes.mjs";
     const authUrl = "https://jrctpldzavctwaqiepul.supabase.co/auth/v1";
@@ -1273,16 +1273,24 @@
       const tituloCotas = dados.cotasEmAcordoNoRelatorio ? "Recibos no relatório de devedores" : "Cotas em aberto";
       const hoje = hojeEmSaoPaulo();
       const quitadas = cotasQuitadasPorAcordo(dados);
+      const emAcordo = cotasVinculadasPorSituacao(dados, acordoEmAndamento);
+      for (const recibo of quitadas.keys()) emAcordo.delete(recibo);
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
-      listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c))).map(c => [
+      listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c)) && !emAcordo.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
         statusCota(c.vencimento, hoje),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
       ].filter(Boolean).join(" · ")));
-      listar(listas, "Cotas quitadas por acordo", [...quitadas.values()].filter(c => corresponde(c.unidade)).map(c => [
-        c.unidade, "Recibo " + c.recibo, c.vencimento, "Quitada por acordo",
-        [...c.acordos].map(numero => "Acordo " + numero).join(", "),
-      ].filter(Boolean).join(" · ")));
+      for (const [titulo, status, cotas] of [
+        ["Cotas quitadas por acordo", "Quitada por acordo", quitadas],
+        ["Cotas em acordo", "Em acordo", emAcordo],
+      ]) {
+        const linhas = [...cotas.values()].filter(c => corresponde(c.unidade)).map(c => [
+          c.unidade, "Recibo " + c.recibo, c.vencimento, status,
+          [...c.acordos].map(numero => "Acordo " + numero).join(", "),
+        ].filter(Boolean).join(" · "));
+        if (linhas.length) listar(listas, titulo, linhas);
+      }
       const conferencia = dados.conferenciaManager;
       const conferenciaGrade = dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass;
       if (!dados.cobertura || dados.acordosCaptadosEm) listar(listas, "Acordos", dados.acordos.filter(a => corresponde(a.unidade)).map(a => {

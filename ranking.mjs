@@ -16,7 +16,7 @@ export function lerReguaRanking(cadastro) {
   return { inicio: Number(inicio), fim: Number(inicio) + Number(duracao) }
 }
 
-function acordoEmAndamento(acordo) {
+export function acordoEmAndamento(acordo) {
   const status = normalizar(acordo.situacao ?? acordo.status)
   if (/quitad|cancelad|encerrad|rompid|quebrad|liquidad|rescindid|renegociad|inativ|acordo pago/.test(status)) return false
   return (centavos(acordo.saldo) && acordo.saldo > 0)
