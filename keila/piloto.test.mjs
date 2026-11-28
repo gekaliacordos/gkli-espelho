@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inicioGraph, validarCursor, triar, paginaGraph } from './graph.mjs'
+import { inicioGraph, cursorRetornado, validarCursor, triar, paginaGraph } from './graph.mjs'
 import { prepararSaldo, prepararPendencia, precisaPortal } from './rascunho.mjs'
 
 const mensagem = {
@@ -26,6 +26,9 @@ test('cursor preserva token opaco e recusa outros recursos', () => {
   assert.equal(validarCursor(pagina), pagina)
   assert.throws(() => validarCursor(pagina.replace('graph.microsoft.com', 'example.com')))
   assert.throws(() => validarCursor(pagina.replace('keila@', 'financeiro@')))
+  assert.equal(cursorRetornado("https://graph.microsoft.com/v1.0/users('keila%40gekali.com.br')/mailFolders('inbox')/messages/delta?$deltatoken=a%2Bb"),
+    'https://graph.microsoft.com/v1.0/users/keila@gekali.com.br/mailFolders/inbox/messages/delta?$deltatoken=a%2Bb')
+  assert.throws(() => cursorRetornado(pagina.replace('graph.microsoft.com', 'example.com')))
 })
 test('Graph usa leitura com IDs imutáveis e aceita página vazia', async t => {
   const cursor = inicioGraph + '&$deltatoken=abc'

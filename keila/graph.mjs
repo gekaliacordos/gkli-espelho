@@ -20,6 +20,15 @@ export function validarCursor(endereco, caminho = prefixo) {
   return url.href
 }
 
+export function cursorRetornado(endereco) {
+  const url = new URL(endereco)
+  const tokens = [...url.searchParams.keys()].filter(k => /^\$(?:skip|delta)token$/i.test(k))
+  if (url.origin !== origem || url.username || url.password || url.hash || tokens.length !== 1 ||
+      !url.searchParams.get(tokens[0])) throw Error('cursor_fora_do_escopo')
+  // O Graph pode devolver a pasta em sintaxe OData. O único alvo permitido é a Caixa de Entrada da Keila.
+  return validarCursor(origem + prefixo + url.search)
+}
+
 export function triar(item, desde) {
   const email = item.from?.emailAddress?.address?.trim().toLowerCase()
   const assunto = item.subject?.trim()
@@ -69,7 +78,7 @@ export async function paginaGraph(env, cursor, desde) {
   }
   const pagina = await json(validarCursor(cursor), { headers })
   if (!Array.isArray(pagina.value)) throw Error('graph_pagina_invalida')
-  const proxima = validarCursor(pagina['@odata.nextLink'] ?? pagina['@odata.deltaLink'])
+  const proxima = cursorRetornado(pagina['@odata.nextLink'] ?? pagina['@odata.deltaLink'])
   await conferirCorpos(pagina.value, desde, headers)
   return { itens: pagina.value, cursor: proxima }
 }
