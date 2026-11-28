@@ -9,6 +9,9 @@ on:
       desde:
         description: Início do recorte para o teste com rascunho (data ISO)
         type: string
+      auditoria:
+        description: Chave pública da conferência de triagem
+        type: string
   schedule:
     - cron: '12,42 * * * *'
 permissions:
@@ -51,6 +54,7 @@ jobs:
     env:
       KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO }}
       KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO }}
+      KEILA_AUDITORIA: ${{ inputs.auditoria }}
       KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' }}
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
       KEILA_GRAPH_DESDE: ${{ inputs.desde || vars.KEILA_GRAPH_DESDE }}
@@ -67,8 +71,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - if: env.KEILA_PROCESSAMENTO_ATIVO == 'true' && env.KEILA_PORTAL_ATIVO != 'false' && env.LELLO_SAFIRA_USUARIO != '' && env.LELLO_SAFIRA_SENHA != ''
+      - if: env.KEILA_AUDITORIA == '' && env.KEILA_PROCESSAMENTO_ATIVO == 'true' && env.KEILA_PORTAL_ATIVO != 'false' && env.LELLO_SAFIRA_USUARIO != '' && env.LELLO_SAFIRA_SENHA != ''
         run: npx playwright install --with-deps chrome
-      - run: node keila/executar.mjs
+      - run: |
+          if [ -n "$KEILA_AUDITORIA" ]; then
+            node keila/triagem-auditoria.mjs
+          else
+            node keila/executar.mjs
+          fi
         env:
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt

@@ -93,11 +93,15 @@ async function conferirCorpos(itens, desde, headers, incluirAcompanhamento = fal
       })
       const corpo = individual.uniqueBody
       if (corpo?.contentType?.toLowerCase() !== 'text' || !corpo?.content?.trim() ||
-          corpo.content.length > 12000) item.hasAttachments = true
+          corpo.content.length > 12000) {
+        item.hasAttachments = true
+        item.corpoIndisponivel = true
+      }
       else item.bodyPreview = corpo.content
     } catch (erro) {
       if (erro.message !== 'graph_http_404') throw erro
       item.hasAttachments = true
+      item.corpoIndisponivel = true
     }
   }
 }
