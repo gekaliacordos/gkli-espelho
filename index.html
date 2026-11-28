@@ -1186,10 +1186,10 @@
       }
     }
 
-    async function mostrarSelecaoCaptacao(token, consulta, consultaAdministradoras) {
+    async function mostrarSelecaoCaptacao(token, consulta, consultaAdministradoras, consultaCadastro) {
       result.textContent = "Consultando captações…";
       try {
-        const [captacoes, administradoras] = await Promise.all([consulta, consultaAdministradoras]);
+        const [captacoes, administradoras, cadastro] = await Promise.all([consulta, consultaAdministradoras, consultaCadastro]);
         if (token !== accessToken) return;
         const adm = colunaConsulta("captacao-adm", "Administradora");
         const condominio = colunaConsulta("capture-select", "Condomínio");
@@ -1201,6 +1201,8 @@
         opcoesConsulta(adm.corpo, opcoesAdministradoras(administradoras));
         let pedido = 0;
         let dados;
+        let regua;
+        let posicao;
         const limpar = () => {
           dados = undefined;
           opcoesConsulta(unidade.corpo, [], "Selecione o condomínio");
@@ -1227,6 +1229,9 @@
               return;
             }
             dados = captacao.dados;
+            const referencia = captacoes.find(item => String(item.id) === codigo);
+            regua = lerReguaRanking(localizarCadastro(referencia ?? captacao, cadastro));
+            posicao = hojeEmSaoPaulo(new Date(captacao.captado_em));
             const unidadeIds = [...new Set([
               ...dados.unidades, ...dados.cotas.map(cota => cota.unidade),
               ...dados.acordos.map(acordo => acordo.unidade), ...dados.contatos.map(contato => contato.unidade),
@@ -1248,7 +1253,7 @@
               cobertura.textContent = dados.cobertura;
               status.append(cobertura);
             }
-            mostrarListasCaptacao(dados, unidade.corpo.value, detalhes.corpo);
+            mostrarListasCaptacao(dados, unidade.corpo.value, detalhes.corpo, regua, posicao);
           } catch {
             if (token === accessToken && atual === pedido) {
               status.textContent = "Não foi possível consultar a captação.";
@@ -1256,7 +1261,7 @@
             }
           }
         });
-        unidade.corpo.addEventListener("change", () => mostrarListasCaptacao(dados, unidade.corpo.value, detalhes.corpo));
+        unidade.corpo.addEventListener("change", () => dados && mostrarListasCaptacao(dados, unidade.corpo.value, detalhes.corpo, regua, posicao));
         opcoesConsulta(condominio.corpo, [], "Selecione a administradora");
         limpar();
       } catch {
@@ -1264,7 +1269,7 @@
       }
     }
 
-    function mostrarListasCaptacao(dados, selecao, listas) {
+    function mostrarListasCaptacao(dados, selecao, listas, regua, posicao) {
       const corresponde = unidade => selecao === "todas" || "unidade:" + unidade === selecao;
       listas.replaceChildren();
       if (!dados.cobertura || dados.contatos.length) listar(listas, "Responsáveis encontrados", dados.contatos.filter(c => corresponde(c.unidade)).map(c =>
@@ -1272,13 +1277,17 @@
       ));
       const tituloCotas = dados.cotasEmAcordoNoRelatorio ? "Recibos no relatório de devedores" : "Cotas em aberto";
       const hoje = hojeEmSaoPaulo();
+      const limiteRegular = regua ? somarDias(posicao, -regua.inicio) : null;
       const quitadas = cotasQuitadasPorAcordo(dados);
       const emAcordo = cotasVinculadasPorSituacao(dados, acordoEmAndamento);
       for (const recibo of quitadas.keys()) emAcordo.delete(recibo);
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
       listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c)) && !emAcordo.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
-        statusCota(c.vencimento, hoje),
+        statusCota(c.vencimento, hoje) ?? (
+          limiteRegular && dataCivilValida(c.vencimento) && c.vencimento > limiteRegular && c.valores.at(-1) > 0
+            ? "Regular" : null
+        ),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
       ].filter(Boolean).join(" · ")));
       for (const [titulo, status, cotas] of [
@@ -1691,12 +1700,12 @@
           select: "id,codigo_condominio,condominio,administradora,administradora_chave",
           order: "condominio.asc,codigo_condominio.asc,id.asc",
         }) : Promise.resolve([]);
-        const cadastro = (modulos.has("cadastro") || modulos.has("acordo") || modulos.has("relatorios") || modulos.has("mensageria")) ? consultarEspelho(accessToken, "condominios", {
+        const cadastro = (modulos.has("captacao") || modulos.has("cadastro") || modulos.has("acordo") || modulos.has("relatorios") || modulos.has("mensageria")) ? consultarEspelho(accessToken, "condominios", {
           select: "id,nome,administradora,administradora_chave,status,cadastro,espelhamento_automatico,espelhamento_alvos(codigo),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
         }) : Promise.resolve([]);
         espelhamentoGeral.hidden = !perfil.administrador;
         if (perfil.administrador) void mostrarEspelhamentoGeral(accessToken);
-        if (modulos.has("captacao")) void mostrarSelecaoCaptacao(accessToken, captacoes, administradoras);
+        if (modulos.has("captacao")) void mostrarSelecaoCaptacao(accessToken, captacoes, administradoras, cadastro.catch(() => []));
         if (modulos.has("cadastro")) void mostrarCadastro(accessToken, cadastro, administradoras);
         if (modulos.has("relatorios")) void mostrarRelatorios(accessToken, captacoes, administradoras, cadastro);
         if (modulos.has("mensageria")) void montarMensageria({
