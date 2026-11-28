@@ -1275,7 +1275,8 @@
     function mostrarListasCaptacao(dados, selecao, listas, regua, posicao) {
       const corresponde = unidade => selecao === "todas" || "unidade:" + unidade === selecao;
       listas.replaceChildren();
-      const judiciais = (dados.unidadesJudiciais ?? []).filter(corresponde);
+      const unidadesJudiciais = new Set(dados.unidadesJudiciais ?? []);
+      const judiciais = [...unidadesJudiciais].filter(corresponde);
       if (judiciais.length) listar(listas, "Unidades judiciais", judiciais.map(unidade => unidade + " · Judicial"));
       if (!dados.cobertura || dados.contatos.length) listar(listas, "Responsáveis encontrados", dados.contatos.filter(c => corresponde(c.unidade)).map(c =>
         [c.unidade, c.nome, c.email].filter(Boolean).join(" · ")
@@ -1295,7 +1296,8 @@
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
       listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c)) && !emAcordo.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
-        statusCota(c.vencimento, hoje) ?? statusDaRegua(c),
+        unidadesJudiciais.has(c.unidade) && c.valores.at(-1) > 0
+          ? "Judicial" : statusCota(c.vencimento, hoje) ?? statusDaRegua(c),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
       ].filter(Boolean).join(" · ")));
       for (const [titulo, status, cotas] of [
