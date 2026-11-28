@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { inicioGraph, validarCursor, triar, paginaGraph } from './graph.mjs'
+import { prepararSaldo, precisaPortal } from './rascunho.mjs'
+
+const mensagem = {
+  id: 'IdImutavel', subject: 'Safira - consulta de saldo', hasAttachments: false,
+  from: { emailAddress: { address: ' TESTE@EXAMPLE.COM ' } }, receivedDateTime: '2026-11-28T15:00:00Z',
+}
+test('triagem limita Safira e encaminha anexos e parcelamento para revisão', () => {
+  assert.equal(triar(mensagem, '2026-11-28').email, 'teste@example.com')
+  assert.equal(triar(mensagem, '2026-11-28').simples, true)
+  assert.equal(triar({ ...mensagem, hasAttachments: true }, '2026-11-28').simples, false)
+  assert.equal(triar({ ...mensagem, bodyPreview: 'Gostaria de parcelar.' }, '2026-11-28').simples, false)
+  assert.equal(triar({ ...mensagem, subject: 'Saldo outro condomínio' }, '2026-11-28'), null)
+  assert.equal(triar(mensagem, '2026-11-29'), null)
+})
+test('cursor preserva token opaco e recusa outros recursos', () => {
+  const pagina = inicioGraph + '&$skiptoken=abc%2B12'
+  assert.equal(validarCursor(pagina), pagina)
+  assert.throws(() => validarCursor(pagina.replace('graph.microsoft.com', 'example.com')))
+  assert.throws(() => validarCursor(pagina.replace('keila@', 'financeiro@')))
+})
+test('Graph usa leitura com IDs imutáveis e aceita página vazia', async t => {
+  const cursor = inicioGraph + '&$deltatoken=abc'
+  const mock = t.mock.method(globalThis, 'fetch', async (url, opcoes) => {
+    if (url.startsWith('https://login.microsoftonline.com/')) return Response.json({ access_token: 'teste' })
+    assert.equal(url, inicioGraph)
+    assert.match(opcoes.headers.Prefer, /ImmutableId/)
+    assert.equal(opcoes.redirect, 'error')
+    return Response.json({ value: [], '@odata.deltaLink': cursor })
+  })
+  assert.deepEqual(await paginaGraph({ KEILA_GRAPH_TENANT_ID:'example.com',
+    KEILA_GRAPH_CLIENT_ID:'teste', KEILA_GRAPH_CLIENT_SECRET:'teste' }, inicioGraph), { itens: [], cursor })
+  assert.equal(mock.mock.callCount(), 2)
+})
+test('consulta portal só após sete dias completos', () => {
+  const base = { captadoEm: '2026-11-21T12:00:00Z' }
+  assert.equal(precisaPortal(base, '2026-11-28T12:00:00Z'), false)
+  assert.equal(precisaPortal(base, '2026-11-28T12:00:01Z'), true)
+  assert.equal(precisaPortal({ ...base, revisao: true }, '2026-11-29T12:00:00Z'), false)
+})
+test('concilia recibos, vencimentos e valores e sinaliza divergência', () => {
+  const agora = '2026-11-28T12:00:00Z'
+  const cota = { recibo:'90000001', vencimento:'2026-10-10', valores:[10300] }
+  const base = { captadoEm: '2026-11-21T12:00:00Z', cotas: [cota] }
+  assert.match(prepararSaldo(base, null, agora).rascunho, /103,00/)
+  assert.match(prepararSaldo(base, { cotas: [cota] }, agora).motivo, /conciliadas/)
+  assert.equal(prepararSaldo(base, { cotas: [] }, agora).rascunho, undefined)
+  assert.equal(prepararSaldo({ ...base, revisao: true }, null, agora).rascunho, undefined)
+})

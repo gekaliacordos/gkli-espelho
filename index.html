@@ -61,6 +61,9 @@
           <span class="card-icone card-icone-mensageria" aria-hidden="true"></span>
           <strong>Mensageria</strong><span>Confira a prévia dos e-mails de cobrança.</span>
         </button>
+        <button type="button" class="home-card" data-area="keila-area" aria-controls="keila-area" hidden>
+          <strong>Keila</strong><span>Revise os atendimentos do Safira.</span>
+        </button>
       </nav>
       <button id="voltar-inicio" type="button" hidden>← Voltar ao início</button>
       <section id="acordo-area" aria-labelledby="acordo-titulo" tabindex="-1" hidden>
@@ -138,6 +141,10 @@
       </section>
       <section id="mensageria-area" aria-label="Mensageria" tabindex="-1" hidden>
         <div id="mensageria"></div>
+      </section>
+      <section id="keila-area" aria-label="Keila" tabindex="-1" hidden>
+        <h2>Keila · Safira</h2>
+        <div id="keila-atendimentos" aria-live="polite"></div>
       </section>
       <section id="cadastro-area" aria-label="Cadastro" tabindex="-1" hidden>
         <div id="catalog"></div>
@@ -433,6 +440,41 @@
       });
       if (!response.ok) throw new Error("Consulta indisponível");
       return response.json();
+    }
+
+    async function mostrarKeila(token) {
+      const painel = document.getElementById("keila-atendimentos");
+      painel.textContent = "Consultando atendimentos…";
+      try {
+        const filas = await consultarEspelho(token, "keila_safira_atendimentos", {
+          select: "recebido_em,assunto,remetente,unidade,solicitado,estado,rascunho",
+          order: "recebido_em.desc", limit: "50",
+        });
+        if (token !== accessToken) return;
+        painel.replaceChildren();
+        const itens = filas.map(caso => {
+          const ficha = document.createDocumentFragment();
+          const cabecalho = document.createElement("strong");
+          cabecalho.textContent = caso.assunto;
+          const dados = document.createElement("p");
+          dados.textContent = [dataHora.format(new Date(caso.recebido_em)), caso.remetente,
+            caso.unidade ? "Unidade " + caso.unidade : "Unidade a conferir", caso.solicitado,
+            caso.estado === "coleta" ? "Aguardando coleta" : "Em revisão"].join(" · ");
+          ficha.append(cabecalho, dados);
+          if (caso.rascunho) {
+            const texto = document.createElement("textarea");
+            texto.readOnly = true;
+            texto.rows = 8;
+            texto.setAttribute("aria-label", "Rascunho para revisão");
+            texto.value = caso.rascunho;
+            ficha.append(texto);
+          }
+          return ficha;
+        });
+        listar(painel, "Atendimentos recentes", itens);
+      } catch {
+        if (token === accessToken) painel.textContent = "A fila da Keila está indisponível.";
+      }
     }
 
     function consultarCaptacao(token, id) {
@@ -1616,9 +1658,11 @@
           return;
         }
         const modulos = new Set(perfil.administrador ? modulosEspelho.map(([id]) => id) : perfil.modulos);
+        if (perfil.administrador) modulos.add("keila");
         for (const card of cards) card.hidden = !modulos.has(card.dataset.area.replace("-area", ""));
         configuracoes.definirAdministrador(perfil.administrador);
         accessToken = session.access_token;
+        if (perfil.administrador) void mostrarKeila(accessToken);
         statusSessao.textContent = "";
         account.textContent = "Sessão iniciada como " + session.user.email + ".";
         login.hidden = true;
@@ -1671,6 +1715,7 @@
         statusSessao.textContent = "Sessão encerrada nesta página. O servidor não confirmou a saída.";
       } finally {
         accessToken = undefined;
+        document.getElementById("keila-atendimentos").replaceChildren();
         configuracoes.definirAdministrador(false);
         account.textContent = "";
         result.textContent = "";

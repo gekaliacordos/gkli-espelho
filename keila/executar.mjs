@@ -1,0 +1,94 @@
+import pg from 'pg'
+import { inicioGraph, paginaGraph, triar } from './graph.mjs'
+import { prepararSaldo, precisaPortal } from './rascunho.mjs'
+
+async function importar(banco, env) {
+  const desde = env.KEILA_GRAPH_DESDE
+  if (!Number.isFinite(Date.parse(desde))) throw Error('marco_graph_invalido')
+  const { rows: [estado] } = await banco.query('select desde,url from espelho_privado.keila_safira_cursor where piloto')
+  if (estado && +new Date(estado.desde) !== Date.parse(desde)) throw Error('marco_graph_alterado')
+  const pagina = await paginaGraph(env, estado?.url ?? inicioGraph, desde)
+  await banco.query('begin')
+  try {
+    for (const item of pagina.itens) {
+      const mensagem = triar(item, desde)
+      if (!mensagem) continue
+      const { rows: unidades } = await banco.query(
+        'select unidade from espelho_privado.keila_safira_contatos where email=$1 limit 2', [mensagem.email])
+      const unidade = unidades.length === 1 ? unidades[0].unidade : null
+      const coletar = unidade && mensagem.simples
+      const motivo = !unidade ? 'Conferir vínculo com a unidade.' :
+        coletar ? 'Consulta de saldo ou cotas.' : 'Conferir a solicitação original no Outlook.'
+      await banco.query(`insert into public.keila_safira_atendimentos
+        (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado)
+        values ($1,$2,$3,$4,$5,$6,$7) on conflict (mensagem_id) do nothing`,
+      [mensagem.id, mensagem.recebido, mensagem.email, mensagem.assunto, unidade, coletar ? 'coleta' : 'revisao', motivo])
+    }
+    await banco.query(`insert into espelho_privado.keila_safira_cursor values (true,$1,$2)
+      on conflict (piloto) do update set url=excluded.url`, [desde,pagina.cursor])
+    await banco.query('commit')
+  } catch (erro) {
+    await banco.query('rollback')
+    throw erro
+  }
+}
+
+async function coletar(banco, env) {
+  const { rows: pedidos } = await banco.query(`select mensagem_id,unidade,remetente from public.keila_safira_atendimentos
+    where estado='coleta' order by recebido_em limit 10`)
+  if (!pedidos.length) return
+  const { LELLO_SAFIRA_USUARIO: usuario, LELLO_SAFIRA_SENHA: senha } = env
+  const bases = []
+  for (const pedido of pedidos) {
+    const { rows: [registro] } = await banco.query(`select espelho_privado.keila_safira_base($1) as base
+      where (select array_agg(unidade) from espelho_privado.keila_safira_contatos where email=$2)=array[$1::text]`,
+    [pedido.unidade, pedido.remetente])
+    bases.push(registro?.base ?? null)
+  }
+  const agora = new Date().toISOString()
+  let portal
+  let motivoPortal = 'Posição do Espelhar com mais de sete dias. Conferir acesso ao portal antes de responder.'
+  if (env.KEILA_PORTAL_ATIVO !== 'false' && usuario && senha && bases.some(base => precisaPortal(base, agora))) {
+    try {
+      const { coletarEspelhoLello } = await import('../captacao/lello.mjs')
+      portal = await coletarEspelhoLello({ codigo: '63004', nome: 'Safira', usuario, senha, apenasCotas: true },
+        AbortSignal.timeout(180000))
+    } catch {
+      motivoPortal = 'Portal administrativo indisponível. Conferir a posição do Espelhar antes de responder.'
+    }
+  }
+  for (const [i, pedido] of pedidos.entries()) {
+    const base = bases[i]
+    const vencida = precisaPortal(base, agora)
+    const verificacao = vencida && portal ? {
+      consultadoEm: portal.consultadoEm, cotas: portal.cotas.filter(c => c.unidade === pedido.unidade),
+    } : null
+    const consultado = new Date().toISOString()
+    const { motivo, rascunho } = prepararSaldo(base, verificacao, consultado, vencida ? motivoPortal : 'Rascunho baseado na posição do Espelhar.')
+    await banco.query(`update public.keila_safira_atendimentos
+      set estado='revisao', consultado_em=$2, evidencia=$3, rascunho=$4, solicitado=$5
+      where mensagem_id=$1 and estado='coleta'`, [pedido.mensagem_id, consultado,
+      { referencia: '63004', unidade: pedido.unidade, base, portal: verificacao }, rascunho ?? null, motivo])
+  }
+}
+
+async function main(env) {
+  if (env.KEILA_GRAPH_ATIVO !== 'true' && env.KEILA_PROCESSAMENTO_ATIVO !== 'true') return
+  if (!env.KEILA_DATABASE_URL) throw Error('banco_configuracao_incompleta')
+  const banco = new pg.Client({ connectionString: env.KEILA_DATABASE_URL, connectionTimeoutMillis: 15000 })
+  await banco.connect()
+  try {
+    const { rows: [{ reservado }] } = await banco.query(
+      "select pg_try_advisory_lock(hashtext('espelhar_keila_safira')) as reservado")
+    if (!reservado) return
+    if (env.KEILA_GRAPH_ATIVO === 'true') await importar(banco, env)
+    if (env.KEILA_PROCESSAMENTO_ATIVO === 'true') await coletar(banco, env)
+  } finally {
+    await banco.end()
+  }
+}
+
+main(process.env).catch(erro => {
+  console.error(/^(graph|banco|marco|cursor)_[a-z_0-9]+$/.test(erro.message) ? erro.message : 'keila_execucao_interrompida')
+  process.exitCode = 1
+})
