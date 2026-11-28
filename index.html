@@ -1238,7 +1238,10 @@
               ...(dados.conferenciaManager?.fichas ?? []).map(ficha => ficha.unidade),
               ...((dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass)?.ausentes ?? []).map(acordo => acordo.unidade),
             ].filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
-            opcoesConsulta(unidade.corpo, [["todas", "Todas as unidades"], ...unidadeIds.map(id => ["unidade:" + id, id])]);
+            const judiciais = new Set(dados.unidadesJudiciais ?? []);
+            opcoesConsulta(unidade.corpo, [["todas", "Todas as unidades"], ...unidadeIds.map(id => [
+              "unidade:" + id, judiciais.has(id) ? id + " · Judicial" : id,
+            ])]);
             unidade.corpo.value = "todas";
             const resumo = document.createElement("p");
             resumo.textContent = [
@@ -1272,6 +1275,8 @@
     function mostrarListasCaptacao(dados, selecao, listas, regua, posicao) {
       const corresponde = unidade => selecao === "todas" || "unidade:" + unidade === selecao;
       listas.replaceChildren();
+      const judiciais = (dados.unidadesJudiciais ?? []).filter(corresponde);
+      if (judiciais.length) listar(listas, "Unidades judiciais", judiciais.map(unidade => unidade + " · Judicial"));
       if (!dados.cobertura || dados.contatos.length) listar(listas, "Responsáveis encontrados", dados.contatos.filter(c => corresponde(c.unidade)).map(c =>
         [c.unidade, c.nome, c.email].filter(Boolean).join(" · ")
       ));
