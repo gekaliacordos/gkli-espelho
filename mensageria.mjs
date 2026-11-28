@@ -1,3 +1,5 @@
+import { montarFlowsSafira } from "./mensageria-flows.mjs";
+
 const tipos = [
   ["regua", "Régua", [["inicio", "Início (dias)", "number"], ["duracao", "Duração (dias)", "number"]]],
   ["modelo", "Modelo de mensagem", [["assunto", "Assunto"], ["corpo", "Texto", "textarea"]]],
@@ -108,7 +110,7 @@ export function configurarMensageria({ consultar, obterToken, authUrl, apiKey })
 
 export async function montarMensageria({ destino, token, obterToken, consultar, captacoes, cadastro,
   consultarCaptacao, calcularRanking, lerReguaRanking, localizarCadastro, exibirPreviaCobranca,
-  formatarCentavos, atualizarMensageria }) {
+  formatarCentavos, atualizarMensageria, rpc, administrador }) {
   destino.textContent = "Consultando carteiras e captações…";
   try {
     const [capturas, registros, vinculos] = await Promise.all([captacoes, cadastro,
@@ -254,6 +256,21 @@ export async function montarMensageria({ destino, token, obterToken, consultar, 
         previa.append(painel);
       }
     });
+    montarFlowsSafira({ destino, token, obterToken, consultar, rpc: (nome, args) => rpc(token, nome, args), administrador, selecionar: () => {
+      const carteiras = [...valores(carteira)];
+      const capturas = [...valores(condominio)];
+      if (carteiras.length !== 1 || capturas.length !== 1) return null;
+      const [id] = capturas;
+      const origem = porCaptura.get(id)?.item;
+      if (String(origem?.codigo_condominio) !== "63004" || origem.administradora_chave !== "lello") return null;
+      const selecao = [...valores(cota)].map(chave => {
+        const [, item] = JSON.parse(chave);
+        const [unidade, recibo] = JSON.parse(item);
+        return { unidade, recibo };
+      });
+      if (!selecao.length) return null;
+      return { carteira: carteiras[0], captura: Number(id), selecao, regua: regua.value || null, modelo: modelo.value || null };
+    } });
     atualizarMensageria.addEventListener("change", carregarOpcoes);
     if (!carteiras.size) feedback.textContent = "Nenhuma carteira com condomínios vinculados.";
     await carregarOpcoes();

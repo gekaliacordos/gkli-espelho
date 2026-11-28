@@ -555,3 +555,10 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
 .mensageria-filtros select, .mensageria-opcoes select { width: 100%; min-width: 0; }
 #configuracoes > details { margin-block: 1rem; }
 #config-opcoes-mensageria > details { margin-block: .65rem; }
+
+.flows-safira { margin-top: 1.5rem; border-top: 1px solid currentColor; padding-top: 1rem; }
+.flows-safira details { margin: .55rem 0; }
+.flows-safira details details { margin-left: 1rem; }
+.flows-acoes { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.flows-acoes label { display: grid; gap: .2rem; }
+.flows-texto { white-space: pre-wrap; overflow-wrap: anywhere; }

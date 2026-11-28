@@ -59,7 +59,7 @@
         </button>
         <button type="button" class="home-card" data-area="mensageria-area" aria-controls="mensageria-area">
           <span class="card-icone card-icone-mensageria" aria-hidden="true"></span>
-          <strong>Mensageria</strong><span>Confira a prévia dos e-mails de cobrança.</span>
+          <strong>Mensageria</strong><span>Confira prévias e acompanhe os Flows de cobrança.</span>
         </button>
         <button type="button" class="home-card" data-area="keila-area" aria-controls="keila-area" hidden>
           <strong>Keila</strong><span>Revise os atendimentos do Safira.</span>
@@ -1722,7 +1722,18 @@
           destino: mensageria, token: accessToken, obterToken: () => accessToken,
           consultar: consultarEspelho, captacoes, cadastro, consultarCaptacao, calcularRanking,
           lerReguaRanking, localizarCadastro, exibirPreviaCobranca, formatarCentavos,
-          atualizarMensageria,
+          atualizarMensageria, administrador: perfil.administrador,
+          rpc: async (token, nome, argumentos) => {
+            if (token !== accessToken) throw new Error("sessao_expirada");
+            const resposta = await fetch(new URL("/rest/v1/rpc/" + nome, authUrl), {
+              method: "POST", signal: AbortSignal.timeout(15000),
+              headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+              body: JSON.stringify(argumentos),
+            });
+            const dados = await resposta.json();
+            if (!resposta.ok) throw new Error(dados?.message);
+            return dados;
+          },
         });
         if (modulos.has("acordo")) void prepararSimulador(accessToken, captacoes, cadastro, administradoras);
         if (!modulos.size) statusSessao.textContent = "Nenhum módulo liberado para sua conta.";

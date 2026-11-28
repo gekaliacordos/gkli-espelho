@@ -1,0 +1,133 @@
+const estados = {
+  revisao: "Em revisão", agendado: "Agendado", pausado: "Pausado",
+  simulado: "Simulação concluída", impedido: "Impedido", cancelado: "Cancelado",
+};
+const motivos = {
+  escopo_safira_indisponivel: "Selecione o Safira e uma carteira com acesso.",
+  captacao_desatualizada: "A posição mudou ou tem mais de sete dias. Recarregue a captação e revise a seleção.",
+  cotas_ou_contatos_impedidos: "Alguma cota ou contato deixou de atender às regras do canal. Confira a seleção e os acordos vigentes.",
+  flow_duplicado: "Já existe um Flow pendente para esta seleção no canal.",
+  regua_indisponivel: "Confira a régua selecionada.",
+  modelo_indisponivel: "Confira o modelo selecionado.",
+  configuracao_indisponivel: "A régua ou o modelo está indisponível.",
+  horario_invalido: "Escolha um horário dentro dos próximos sete dias.",
+  horario_ainda_nao_chegou: "O horário agendado ainda não chegou.",
+  operacao_restrita: "Esta ação exige um administrador.",
+  transicao_invalida: "O Flow mudou de estado. Atualize a lista e tente novamente.",
+};
+
+function criar(tag, texto, pai) {
+  const no = document.createElement(tag);
+  if (texto) no.textContent = texto;
+  if (pai) pai.append(no);
+  return no;
+}
+
+const dataHora = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
+});
+
+export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, administrador, selecionar }) {
+  const secao = criar("section", "", destino);
+  secao.className = "flows-safira";
+  criar("h3", "Flows do Safira", secao);
+  criar("p", "Piloto simulado · E-mail e WhatsApp usam destinos fictícios.", secao);
+
+  const controles = criar("div", "", secao);
+  controles.className = "flows-acoes";
+  const rotuloCanal = criar("label", "Canal", controles);
+  const canal = criar("select", "", rotuloCanal);
+  canal.append(new Option("E-mail", "email"), new Option("WhatsApp", "whatsapp"));
+  const preparar = criar("button", "Preparar Flow para revisão", controles);
+  preparar.type = "button";
+  const atualizar = criar("button", "Atualizar fila", controles);
+  atualizar.type = "button";
+  const aviso = criar("p", "", secao);
+  aviso.setAttribute("role", "status");
+  const lista = criar("div", "", secao);
+  let requisicao = 0;
+
+  function tentar(botao, acao) {
+    botao.addEventListener("click", async () => {
+      botao.disabled = true;
+      aviso.textContent = "";
+      try {
+        await acao();
+      } catch (erro) {
+        aviso.textContent = motivos[erro.message] ?? "Não foi possível concluir. Atualize a fila antes de tentar novamente.";
+      } finally {
+        botao.disabled = false;
+      }
+    });
+  }
+
+  async function carregar() {
+    const pedido = ++requisicao;
+    const abertos = new Set([...lista.querySelectorAll("details[data-flow][open]")].map(no => no.dataset.flow));
+    const flows = await consultar(token, "mensageria_flows_safira", {
+      select: "id,canal,estado,captado_em,criado_em,agendado_em,simulado_em,motivo,mensagens,eventos",
+      order: "criado_em.desc,id.desc", limit: "30",
+    });
+    if (pedido !== requisicao || token !== obterToken()) return;
+    lista.replaceChildren();
+    if (!flows.length) criar("p", "Nenhum Flow preparado.", lista);
+    for (const flow of flows) {
+      const painel = criar("details", "", lista);
+      painel.dataset.flow = flow.id;
+      painel.open = abertos.has(flow.id);
+      criar("summary", [flow.canal === "email" ? "E-mail" : "WhatsApp", estados[flow.estado],
+        `${flow.mensagens.length} mensagem(ns)`, dataHora.format(new Date(flow.criado_em))].join(" · "), painel);
+      criar("p", "Captação de " + dataHora.format(new Date(flow.captado_em)), painel);
+      if (flow.agendado_em) criar("p", "Agenda · " + dataHora.format(new Date(flow.agendado_em)) + " (São Paulo)", painel);
+      if (flow.motivo) criar("p", motivos[flow.motivo] ?? "Caso impedido na revalidação.", painel);
+      for (const item of flow.mensagens) {
+        const mensagem = criar("details", "", painel);
+        criar("summary", "Unidade " + item.unidade + " · " + item.cotas.length + " cota(s)", mensagem);
+        criar("p", "Destino simulado · " + item.destino, mensagem);
+        if (item.assunto) criar("p", "Assunto · " + item.assunto, mensagem);
+        criar("p", item.texto, mensagem).className = "flows-texto";
+        if (item.recibo_simulado) criar("p", "Recibo simulado · " + item.recibo_simulado, mensagem);
+      }
+      if (flow.eventos.length) {
+        const historico = criar("details", "", painel);
+        criar("summary", "Histórico", historico);
+        for (const evento of flow.eventos) criar("p", dataHora.format(new Date(evento.em)) + " · " + estados[evento.estado], historico);
+      }
+      if (!administrador) continue;
+      const acoes = criar("div", "", painel);
+      acoes.className = "flows-acoes";
+      const operar = async (acao, horario) => {
+        const estado = await rpc("mensageria_operar_safira", { flow: flow.id, acao, horario });
+        aviso.textContent = estados[estado] ?? "Flow atualizado.";
+        await carregar();
+      };
+      if (["revisao", "pausado"].includes(flow.estado)) {
+        const rotulo = criar("label", "Data e hora (São Paulo)", acoes);
+        const horario = criar("input", "", rotulo);
+        horario.type = "datetime-local";
+        horario.value = new Date(Date.now() - 3 * 3600000 + 60000).toISOString().slice(0, 16);
+        tentar(criar("button", flow.estado === "pausado" ? "Retomar e agendar" : "Aprovar e agendar", acoes), () =>
+          operar("agendar", horario.value ? horario.value + ":00-03:00" : null));
+        tentar(criar("button", "Aprovar para agora", acoes), () => operar("agendar", new Date().toISOString()));
+      }
+      if (flow.estado === "agendado") {
+        tentar(criar("button", "Executar simulação", acoes), () => operar("simular"));
+        tentar(criar("button", "Pausar", acoes), () => operar("pausar"));
+      }
+      if (["revisao", "agendado", "pausado", "impedido"].includes(flow.estado)) {
+        const cancelar = criar("button", "Cancelar Flow", acoes);
+        tentar(cancelar, () => operar("cancelar"));
+      }
+    }
+  }
+
+  tentar(preparar, async () => {
+    const selecao = selecionar();
+    if (!selecao) throw new Error("escopo_safira_indisponivel");
+    await rpc("mensageria_preparar_safira", { ...selecao, canal_piloto: canal.value });
+    aviso.textContent = "Flow preparado. Abra o item na fila para revisar as mensagens.";
+    await carregar();
+  });
+  tentar(atualizar, carregar);
+  void carregar().catch(() => { aviso.textContent = "A fila do piloto está indisponível."; });
+}
