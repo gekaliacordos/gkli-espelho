@@ -36,10 +36,10 @@ async function registrar(banco, mensagem, modo = null) {
   const motivo = !unidade ? 'Conferir vínculo com a unidade.' :
     coletar ? 'Consulta de saldo ou cotas.' : 'Conferir a solicitação original no Outlook.'
   const resultado = await banco.query(`insert into public.keila_safira_atendimentos
-    (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado, rascunho)
-    values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (mensagem_id) do nothing`,
+    (mensagem_id, recebido_em, remetente, assunto, unidade, estado, solicitado, rascunho, conversa_id, mensagem_texto)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (mensagem_id) do nothing`,
   [mensagem.id, mensagem.recebido, mensagem.email, mensagem.assunto, unidade, coletar ? 'coleta' : 'revisao',
-    rascunho ? 'Conferir a solicitação administrativa antes de responder.' : motivo, rascunho])
+    rascunho ? 'Conferir a solicitação administrativa antes de responder.' : motivo, rascunho, mensagem.conversa, mensagem.texto])
   return resultado.rowCount === 1
 }
 

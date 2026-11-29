@@ -1,7 +1,7 @@
 const caixa = 'keila@gekali.com.br'
 const pasta = '/v1.0/users/' + caixa + '/mailFolders/inbox/messages'
 const prefixo = pasta + '/delta'
-const campos = 'id,subject,from,receivedDateTime,isDraft,hasAttachments,bodyPreview'
+const campos = 'id,conversationId,subject,from,receivedDateTime,isDraft,hasAttachments,bodyPreview'
 const origem = 'https://graph.microsoft.com'
 export const inicioGraph = origem + prefixo + '?' + new URLSearchParams({
   '$select': campos,
@@ -45,7 +45,8 @@ export function triar(item, desde) {
   const acompanhamento = item.hasAttachments === false &&
     /\b(saldo|cotas?|debitos?|boletos?|pagamento|negociacao|acordo|parcelas?|quitacao)\b/i.test(assuntoNormalizado) &&
     !judicial
-  return { id: item.id, email, assunto, recebido: item.receivedDateTime, simples, acompanhamento }
+  return { id: item.id, email, assunto, recebido: item.receivedDateTime, simples, acompanhamento,
+    conversa: item.conversationId ?? null, texto: item.bodyPreview?.trim().slice(0, 12000) || null }
 }
 
 async function json(url, options) {
