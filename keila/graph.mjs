@@ -104,12 +104,16 @@ export async function* listarPiloto(env, desde) {
 async function conferirCorpos(itens, desde, headers, incluirAcompanhamento = false) {
   for (const item of itens) {
     const mensagem = triar(item, desde)
-    if (!mensagem?.simples && !(incluirAcompanhamento && mensagem?.acompanhamento)) continue
+    if (!mensagem) continue
+    const conferirCorpo = mensagem.simples || (incluirAcompanhamento && mensagem.acompanhamento)
+    if (item.conversationId && !conferirCorpo) continue
     try {
       const individual = await json(origem + '/v1.0/users/' + caixa + '/messages/' +
-        encodeURIComponent(item.id) + '?$select=uniqueBody', {
+        encodeURIComponent(item.id) + (conferirCorpo ? '?$select=uniqueBody,conversationId' : '?$select=conversationId'), {
         headers: { ...headers, Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' },
       })
+      item.conversationId ||= individual.conversationId
+      if (!conferirCorpo) continue
       const corpo = individual.uniqueBody
       if (corpo?.contentType?.toLowerCase() !== 'text' || !corpo?.content?.trim() ||
           corpo.content.length > 12000) item.hasAttachments = true
