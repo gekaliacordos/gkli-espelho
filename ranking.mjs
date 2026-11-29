@@ -58,6 +58,7 @@ export function calcularRanking(captacao, regua, { incluirCotasParaPrevia = fals
   const avisos = []
   let inconsistencias = 0
   for (const cota of [...(dados.cotas ?? []), ...vinculadasNaFonte]) {
+    if (cota.bloqueioRubrica) continue
     const saldo = cota.valores?.at(-1)
     if (!cota.unidade || !cota.recibo || !/^\d{4}-\d{2}-\d{2}$/.test(cota.vencimento ?? '') ||
       !Number.isFinite(dia(cota.vencimento)) || !centavos(saldo)) {
