@@ -119,3 +119,23 @@ async function conferirCorpos(itens, desde, headers, incluirAcompanhamento = fal
     }
   }
 }
+
+export async function lerRespostaTesteSafira(env) {
+  const headers = { Authorization: 'Bearer ' + await tokenGraph(env), Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
+  const url = new URL(origem + pasta)
+  url.searchParams.set('$filter', "receivedDateTime ge 2026-11-29T13:13:43Z and from/emailAddress/address eq 'julio.baia@gekali.com.br'")
+  url.searchParams.set('$select', 'id,subject,from,receivedDateTime,isDraft')
+  url.searchParams.set('$top', '50')
+  const lista = await json(url, { headers })
+  const respostas = []
+  for (const item of lista.value) {
+    if (item.isDraft || item.from?.emailAddress?.address?.toLowerCase() !== 'julio.baia@gekali.com.br' ||
+        !/^(?:(?:re|res):\s*)+\[TESTE KEILA\] Safira · opções para a cota em aberto$/iu.test(item.subject?.trim() ?? '')) continue
+    const mensagem = await json(origem + pasta + '/' + encodeURIComponent(item.id) + '?$select=uniqueBody,internetMessageHeaders', { headers })
+    const original = '<safira-teste-6168f3b9bf6446d5ae7d17ab6183b249@gekali.com.br>'
+    if (!mensagem.internetMessageHeaders?.some(h => /^(in-reply-to|references)$/i.test(h.name) && h.value?.includes(original))) continue
+    if (mensagem.uniqueBody?.contentType?.toLowerCase() !== 'text' || !mensagem.uniqueBody.content?.trim()) continue
+    respostas.push({ id: item.id, recebido: item.receivedDateTime, corpo: mensagem.uniqueBody.content.trim().slice(0, 8000) })
+  }
+  return respostas
+}

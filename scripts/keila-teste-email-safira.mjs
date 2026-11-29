@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import pg from 'pg'
+import { lerRespostaTesteSafira } from '../keila/graph.mjs'
 
-const id = 'SIM-SAFIRA-20261129-01-inicio'
+const id = process.env.KEILA_TESTE_EMAIL_ID || 'SIM-SAFIRA-20261129-01-inicio'
 const banco = new pg.Client({ connectionString: process.env.KEILA_DATABASE_URL, connectionTimeoutMillis: 10000 })
 
 const smtp = String.raw`
@@ -51,6 +52,10 @@ async function enviar(teste) {
 
 try {
   await banco.connect()
+  const respostas = await lerRespostaTesteSafira(process.env)
+  for (const resposta of respostas) await banco.query(`insert into espelho_privado.keila_respostas_teste_email_safira
+    (mensagem_id,recebido_em,corpo) values ($1,$2,$3) on conflict do nothing`, [resposta.id, resposta.recebido, resposta.corpo])
+  console.log('Respostas de teste localizadas: ' + respostas.length)
   const { rows: [{ teste }] } = await banco.query(
     'select espelho_privado.keila_reservar_email_teste_safira($1) as teste', [id])
   if (!teste) {
