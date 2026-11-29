@@ -1,0 +1,28 @@
+name: Keila Safira - teste exclusivo por e-mail
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keila-teste-email-safira.yml']
+permissions:
+  contents: read
+concurrency:
+  group: keila-teste-email-safira
+  cancel-in-progress: false
+jobs:
+  enviar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: keila-safira
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/keila-teste-email-safira.mjs
+        env:
+          KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
