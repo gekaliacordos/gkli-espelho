@@ -1521,6 +1521,22 @@
         ].filter(Boolean).join(" · "));
         if (linhas.length) listar(listas, titulo, linhas);
       }
+      const linkLegado = id => {
+        const link = document.createElement("a");
+        link.href = "https://gkli-cob.vercel.app/app/acordos/" + encodeURIComponent(id);
+        link.textContent = "Registro no sistema antigo";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        return link;
+      };
+      const revisaoSafira = (dados.revisaoAcordosSafira ?? []).filter(a => corresponde(a.unidade));
+      if (revisaoSafira.length) listar(listas, "Acordos do Safira em revisão", revisaoSafira.map(a => {
+        const ficha = document.createDocumentFragment();
+        ficha.append([a.unidade, dataCurta(a.data), moeda.format(a.valor / 100), a.situacao,
+          a.motivo, a.candidatos.length ? "Acordos candidatos " + a.candidatos.join(", ") : null].filter(Boolean).join(" · "),
+          " · ", linkLegado(a.id));
+        return ficha;
+      }));
       const conferencia = dados.conferenciaManager;
       const conferenciaGrade = dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass;
       if (!dados.cobertura || dados.acordosCaptadosEm) listar(listas, "Acordos", dados.acordos.filter(a => corresponde(a.unidade)).map(a => {
@@ -1536,9 +1552,13 @@
         ].filter(Boolean).join(" · ");
         const recibos = (a.parcelas ?? []).filter(parcela => parcela.recibo);
         const detalheGrade = conferenciaGrade?.aplicada || Object.hasOwn(a, "percentualQuitadoPortal");
-        if (!a.composicaoFinanceira && !recibos.length && !detalheGrade) return linha;
+        if (!a.composicaoFinanceira && !recibos.length && !detalheGrade && !a.vinculoLegado) return linha;
         const acordo = document.createDocumentFragment();
         acordo.append(linha);
+        if (a.vinculoLegado) {
+          acordo.append(" · Vinculado pelos recibos " + a.vinculoLegado.recibos.join(", ") + " · ",
+            linkLegado(a.vinculoLegado.id));
+        }
         if (a.composicaoFinanceira) acordo.append(mostrarComposicaoFinanceira(a.composicaoFinanceira));
         if (detalheGrade) acordo.append(mostrarFichaAcordo(a, "Detalhamento da grade"));
         if (recibos.length && !detalheGrade) listar(acordo, "Recibos das parcelas", recibos.map(parcela =>
