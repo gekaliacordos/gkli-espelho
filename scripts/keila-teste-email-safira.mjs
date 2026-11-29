@@ -16,6 +16,9 @@ m["From"]=c["remetente"]
 m["To"]=d["destino"]
 m["Subject"]=d["assunto"]
 m["Message-ID"]="<safira-teste-"+uuid.uuid4().hex+"@gekali.com.br>"
+if d.get("responde_a"):
+ m["In-Reply-To"]=d["responde_a"]
+ m["References"]=d["responde_a"]
 m.set_content(d["mensagem"])
 estado="incerto"
 recibo=None
@@ -62,7 +65,10 @@ try {
     console.log('O e-mail de teste não está disponível para uma nova tentativa.')
   } else {
     assert.equal(teste.destino, 'julio.baia@gekali.com.br')
-    const { estado, recibo } = await enviar(teste)
+    const { estado, recibo } = await enviar({
+      ...teste,
+      responde_a: id.endsWith('-confirmacao') ? '<safira-teste-6168f3b9bf6446d5ae7d17ab6183b249@gekali.com.br>' : undefined,
+    })
     await banco.query('select espelho_privado.keila_concluir_email_teste_safira($1,$2,$3)', [id, estado, recibo])
     console.log('SMTP: ' + estado)
     if (estado !== 'aceito_smtp') process.exitCode = 1
