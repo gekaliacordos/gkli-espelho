@@ -454,13 +454,45 @@
       const painel = document.getElementById("historico-atendimentos");
       painel.textContent = "Consultando atendimentos…";
       try {
-        const registros = await consultarEspelho(token, "atendimentos_espelho", {
-          select: "id,condominio,unidade,assunto,estado,historico,total_atendimentos",
-          order: "atualizado_em.desc,id.asc", limit: "100",
-        });
-        if (token !== accessToken) return;
-        const total = Number(registros[0]?.total_atendimentos ?? 0);
-        painel.textContent = total === 1 ? "1 atendimento" : total + " atendimentos";
+        const registros = [];
+        const tamanhoPagina = 100;
+        for (let offset = 0; ; offset += tamanhoPagina) {
+          const pagina = await consultarEspelho(token, "atendimentos_espelho", {
+            select: "id,condominio,unidade,assunto,estado,historico,tipo,situacao",
+            order: "atualizado_em.desc,id.asc", limit: String(tamanhoPagina), offset: String(offset),
+          });
+          if (token !== accessToken) return;
+          registros.push(...pagina);
+          if (pagina.length < tamanhoPagina) break;
+        }
+        const contagens = { real: { andamento: 0, concluido: 0 }, teste: { andamento: 0, concluido: 0 } };
+        for (const registro of registros) contagens[registro.tipo][registro.situacao]++;
+        const resumo = tabelaRanking(["Tipo", "Em andamento", "Concluídos"], [
+          ["Atendimentos reais", contagens.real.andamento, contagens.real.concluido],
+          ["Testes", contagens.teste.andamento, contagens.teste.concluido],
+        ]);
+        resumo.setAttribute("aria-label", "Resumo geral dos atendimentos");
+        const filtros = document.createElement("fieldset");
+        const legenda = document.createElement("legend");
+        legenda.textContent = "Filtros";
+        filtros.append(legenda);
+        function campoFiltro(rotulo, controle) {
+          const campo = document.createElement("label");
+          campo.append(rotulo + " ", controle);
+          filtros.append(campo);
+          return controle;
+        }
+        const tipo = campoFiltro("Tipo", document.createElement("select"));
+        tipo.append(new Option("Todos", ""), new Option("Real", "real"), new Option("Teste", "teste"));
+        const situacao = campoFiltro("Situação", document.createElement("select"));
+        situacao.append(new Option("Todas", ""), new Option("Em andamento", "andamento"), new Option("Concluídos", "concluido"));
+        const busca = campoFiltro("Condomínio, unidade ou assunto", document.createElement("input"));
+        busca.type = "search";
+        const resultado = document.createElement("div");
+        const lista = document.createElement("div");
+        resultado.setAttribute("role", "status");
+        painel.replaceChildren(resumo, filtros, resultado, lista);
+
         const fichas = registros.map(registro => {
           const ficha = document.createElement("details");
           const titulo = document.createElement("summary");
@@ -485,7 +517,22 @@
           listar(ficha, "Histórico", historico);
           return ficha;
         });
-        if (fichas.length) listar(painel, total > fichas.length ? "100 atendimentos mais recentes" : "Negociações", fichas);
+        const normalizarBusca = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+        function aplicarFiltros() {
+          const termo = normalizarBusca(busca.value);
+          const visiveis = fichas.filter((_, indice) => {
+            const registro = registros[indice];
+            return (!tipo.value || registro.tipo === tipo.value) &&
+              (!situacao.value || registro.situacao === situacao.value) &&
+              [registro.condominio, registro.unidade, registro.assunto].some(valor => normalizarBusca(valor).includes(termo));
+          });
+          resultado.textContent = visiveis.length === 1 ? "1 atendimento encontrado" : visiveis.length + " atendimentos encontrados";
+          lista.replaceChildren();
+          if (visiveis.length) listar(lista, "Negociações", visiveis);
+        }
+        filtros.addEventListener("change", aplicarFiltros);
+        busca.addEventListener("input", aplicarFiltros);
+        aplicarFiltros();
       } catch {
         if (token === accessToken) painel.textContent = "Não foi possível consultar os atendimentos.";
       }
