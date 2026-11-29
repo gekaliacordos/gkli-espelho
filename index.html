@@ -1562,8 +1562,9 @@
         const acordo = document.createDocumentFragment();
         acordo.append(linha);
         if (a.vinculoLegado) {
-          acordo.append(" · Vinculado pelos recibos " + a.vinculoLegado.recibos.join(", ") + " · ",
-            linkLegado(a.vinculoLegado.id));
+          const recibosLegado = a.vinculoLegado.recibos ?? [];
+          acordo.append(recibosLegado.length ? " · Vinculado pelos recibos " + recibosLegado.join(", ") + " · " :
+            " · Vinculado pelo cronograma das parcelas · ", linkLegado(a.vinculoLegado.id));
         }
         if (a.composicaoFinanceira) acordo.append(mostrarComposicaoFinanceira(a.composicaoFinanceira));
         if (detalheGrade) acordo.append(mostrarFichaAcordo(a, "Detalhamento da grade"));
