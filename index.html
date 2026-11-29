@@ -458,7 +458,7 @@
         const tamanhoPagina = 100;
         for (let offset = 0; ; offset += tamanhoPagina) {
           const pagina = await consultarEspelho(token, "atendimentos_espelho", {
-            select: "id,condominio,unidade,assunto,estado,historico,tipo,situacao",
+            select: "id,condominio,unidade,assunto,estado,historico,tipo,situacao,desfecho",
             order: "atualizado_em.desc,id.asc", limit: String(tamanhoPagina), offset: String(offset),
           });
           if (token !== accessToken) return;
@@ -486,6 +486,9 @@
         tipo.append(new Option("Todos", ""), new Option("Real", "real"), new Option("Teste", "teste"));
         const situacao = campoFiltro("Situação", document.createElement("select"));
         situacao.append(new Option("Todas", ""), new Option("Em andamento", "andamento"), new Option("Concluídos", "concluido"));
+        const desfechoFiltro = campoFiltro("Desfecho", document.createElement("select"));
+        desfechoFiltro.append(new Option("Todos", ""), new Option("Com acordo", "com_acordo"), new Option("Sem acordo", "sem_acordo"));
+        desfechoFiltro.value = preferencias.desfecho ?? "";
         const busca = campoFiltro("Condomínio, unidade ou assunto", document.createElement("input"));
         busca.type = "search";
         tipo.value = preferencias.tipo ?? "";
@@ -514,6 +517,15 @@
             mensagem.style.whiteSpace = "pre-wrap";
             mensagem.textContent = evento.texto;
             item.append(rotulo, mensagem);
+            if (evento.acordo) {
+              const total = document.createElement("p");
+              total.textContent = "Total do acordo " + moeda.format(evento.acordo.total_centavos / 100);
+              item.append(total);
+              listar(item, "Parcelas", evento.acordo.parcelas.map((parcela, indice) =>
+                "Parcela " + (indice + 1) + " · " + moeda.format(parcela.valor_centavos / 100) +
+                (parcela.vencimento ? " · Vencimento " + parcela.vencimento.split("-").reverse().join("/") : "")
+              ));
+            }
             if (evento.rascunho) {
               const rascunho = document.createElement("p");
               rascunho.textContent = "Rascunho da Keila · " + evento.rascunho;
@@ -536,23 +548,75 @@
             concluir.textContent = "Concluir negociação";
             const status = document.createElement("p");
             status.setAttribute("role", "status");
-            formulario.append(rotulo, concluir, status);
+            const detalhesAcordo = document.createElement("fieldset");
+            const legendaAcordo = document.createElement("legend");
+            legendaAcordo.textContent = "Parcelas do acordo";
+            const quantidade = document.createElement("input");
+            quantidade.type = "number";
+            quantidade.min = "1";
+            quantidade.max = "120";
+            quantidade.value = "1";
+            const rotuloQuantidade = document.createElement("label");
+            rotuloQuantidade.append("Quantidade de parcelas ", quantidade);
+            const camposParcelas = document.createElement("div");
+            detalhesAcordo.append(legendaAcordo, rotuloQuantidade, camposParcelas);
+
+            function atualizarParcelas() {
+              const temAcordo = desfecho.value === "com_acordo";
+              detalhesAcordo.hidden = !temAcordo;
+              detalhesAcordo.disabled = !temAcordo;
+              if (!temAcordo || !quantidade.validity.valid) return;
+              while (camposParcelas.children.length > quantidade.valueAsNumber) camposParcelas.lastElementChild.remove();
+              while (camposParcelas.children.length < quantidade.valueAsNumber) {
+                const parcela = document.createElement("div");
+                const indice = camposParcelas.children.length + 1;
+                const valor = document.createElement("input");
+                valor.inputMode = "decimal";
+                valor.placeholder = "0,00";
+                valor.required = true;
+                const vencimento = document.createElement("input");
+                vencimento.type = "date";
+                const rotuloValor = document.createElement("label");
+                rotuloValor.append("Valor da parcela " + indice + " (R$) ", valor);
+                const rotuloVencimento = document.createElement("label");
+                rotuloVencimento.append("Vencimento da parcela " + indice + " (opcional) ", vencimento);
+                parcela.append(rotuloValor, rotuloVencimento);
+                camposParcelas.append(parcela);
+              }
+            }
+
+            quantidade.required = true;
+            quantidade.addEventListener("change", atualizarParcelas);
+            desfecho.addEventListener("change", atualizarParcelas);
+            atualizarParcelas();
+            formulario.append(rotulo, detalhesAcordo, concluir, status);
             formulario.addEventListener("submit", async event => {
               event.preventDefault();
+              atualizarParcelas();
+              const parcelas = desfecho.value === "com_acordo" ? [...camposParcelas.children].map(campo => {
+                const [valor, vencimento] = campo.querySelectorAll("input");
+                return { valor_centavos: lerValorMonetario(valor.value), vencimento: vencimento.value || null };
+              }) : null;
+              if (parcelas && (parcelas.length !== quantidade.valueAsNumber ||
+                  parcelas.some(parcela => !parcela.valor_centavos || parcela.valor_centavos > 99999999999))) {
+                status.textContent = "Informe um valor válido para cada parcela.";
+                return;
+              }
               concluir.disabled = true;
               desfecho.disabled = true;
+              detalhesAcordo.disabled = true;
               status.textContent = "Registrando conclusão…";
               try {
-                const resposta = await fetch(new URL("/rest/v1/rpc/concluir_atendimento", authUrl), {
+                const resposta = await fetch(new URL("/rest/v1/rpc/concluir_atendimento_com_parcelas", authUrl), {
                   method: "POST",
                   headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
-                  body: JSON.stringify({ p_atendimento_id: registro.id, p_desfecho: desfecho.value }),
+                  body: JSON.stringify({ p_atendimento_id: registro.id, p_desfecho: desfecho.value, p_parcelas: parcelas }),
                   signal: AbortSignal.timeout(15000),
                 });
                 if (!resposta.ok) throw new Error("Conclusão indisponível");
                 const gravado = await resposta.json();
                 if (token === accessToken) await mostrarAtendimentos(token, {
-                  tipo: tipo.value, situacao: situacao.value, busca: busca.value, aberto: registro.id,
+                  tipo: tipo.value, situacao: situacao.value, desfecho: desfechoFiltro.value, busca: busca.value, aberto: registro.id,
                   aviso: gravado ? "Negociação concluída." : "A negociação já não está em andamento.",
                 });
               } catch {
@@ -560,6 +624,7 @@
               } finally {
                 concluir.disabled = false;
                 desfecho.disabled = false;
+                detalhesAcordo.disabled = desfecho.value !== "com_acordo";
               }
             });
             ficha.append(formulario);
@@ -573,6 +638,7 @@
             const registro = registros[indice];
             return (!tipo.value || registro.tipo === tipo.value) &&
               (!situacao.value || registro.situacao === situacao.value) &&
+              (!desfechoFiltro.value || registro.desfecho === desfechoFiltro.value) &&
               [registro.condominio, registro.unidade, registro.assunto].some(valor => normalizarBusca(valor).includes(termo));
           });
           resultado.textContent = visiveis.length === 1 ? "1 atendimento encontrado" : visiveis.length + " atendimentos encontrados";
