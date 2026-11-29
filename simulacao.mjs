@@ -108,6 +108,7 @@ export function agruparCotas(dados, hoje, diasRegua) {
   const unidades = new Map()
   const limiteRegua = somarDias(hoje, -diasRegua)
   for (const cota of dados.cotas) {
+    if (cota.bloqueioRubrica) continue
     const valor = cota.valores?.at(-1)
     if (cota.acordoOrigem || bloqueadas.has(chaveRecibo(cota)) || !cota.unidade || !cota.recibo
       || !/^\d{4}-\d{2}-\d{2}$/.test(cota.vencimento ?? '') || !Number.isSafeInteger(valor) || valor <= 0) continue
