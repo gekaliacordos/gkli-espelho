@@ -450,7 +450,7 @@
       return response.json();
     }
 
-    async function mostrarAtendimentos(token) {
+    async function mostrarAtendimentos(token, preferencias = {}) {
       const painel = document.getElementById("historico-atendimentos");
       painel.textContent = "Consultando atendimentos…";
       try {
@@ -488,10 +488,17 @@
         situacao.append(new Option("Todas", ""), new Option("Em andamento", "andamento"), new Option("Concluídos", "concluido"));
         const busca = campoFiltro("Condomínio, unidade ou assunto", document.createElement("input"));
         busca.type = "search";
+        tipo.value = preferencias.tipo ?? "";
+        situacao.value = preferencias.situacao ?? "";
+        busca.value = preferencias.busca ?? "";
+        const aviso = document.createElement("p");
+        aviso.setAttribute("role", "status");
+        aviso.hidden = !preferencias.aviso;
+        aviso.textContent = preferencias.aviso ?? "";
         const resultado = document.createElement("div");
         const lista = document.createElement("div");
         resultado.setAttribute("role", "status");
-        painel.replaceChildren(resumo, filtros, resultado, lista);
+        painel.replaceChildren(resumo, filtros, aviso, resultado, lista);
 
         const fichas = registros.map(registro => {
           const ficha = document.createElement("details");
@@ -515,6 +522,48 @@
             return item;
           });
           listar(ficha, "Histórico", historico);
+          ficha.open = registro.id === preferencias.aberto;
+          if (registro.situacao === "andamento") {
+            const formulario = document.createElement("form");
+            const rotulo = document.createElement("label");
+            const desfecho = document.createElement("select");
+            desfecho.required = true;
+            desfecho.append(new Option("Selecione o desfecho", ""), new Option("Com acordo", "com_acordo"),
+              new Option("Sem acordo", "sem_acordo"));
+            rotulo.append("Desfecho da negociação ", desfecho);
+            const concluir = document.createElement("button");
+            concluir.type = "submit";
+            concluir.textContent = "Concluir negociação";
+            const status = document.createElement("p");
+            status.setAttribute("role", "status");
+            formulario.append(rotulo, concluir, status);
+            formulario.addEventListener("submit", async event => {
+              event.preventDefault();
+              concluir.disabled = true;
+              desfecho.disabled = true;
+              status.textContent = "Registrando conclusão…";
+              try {
+                const resposta = await fetch(new URL("/rest/v1/rpc/concluir_atendimento", authUrl), {
+                  method: "POST",
+                  headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+                  body: JSON.stringify({ p_atendimento_id: registro.id, p_desfecho: desfecho.value }),
+                  signal: AbortSignal.timeout(15000),
+                });
+                if (!resposta.ok) throw new Error("Conclusão indisponível");
+                const gravado = await resposta.json();
+                if (token === accessToken) await mostrarAtendimentos(token, {
+                  tipo: tipo.value, situacao: situacao.value, busca: busca.value, aberto: registro.id,
+                  aviso: gravado ? "Negociação concluída." : "A negociação já não está em andamento.",
+                });
+              } catch {
+                status.textContent = "Não foi possível confirmar a conclusão. Tente novamente.";
+              } finally {
+                concluir.disabled = false;
+                desfecho.disabled = false;
+              }
+            });
+            ficha.append(formulario);
+          }
           return ficha;
         });
         const normalizarBusca = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
