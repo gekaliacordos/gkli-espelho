@@ -24,5 +24,8 @@ jobs:
       - run: npm ci
       - run: node scripts/keila-teste-email-safira.mjs
         env:
+          KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
+          KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID || '5eaaf6fd-9b44-4890-8c45-ad6112f7e900' }}
+          KEILA_GRAPH_CLIENT_SECRET: ${{ secrets.KEILA_GRAPH_CLIENT_SECRET }}
           KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
