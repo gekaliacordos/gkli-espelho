@@ -1451,7 +1451,7 @@
             ].filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
             const judiciais = new Set(dados.unidadesJudiciais ?? []);
             opcoesConsulta(unidade.corpo, [["todas", "Todas as unidades"], ...unidadeIds.map(id => [
-              "unidade:" + id, judiciais.has(id) ? id + " · Judicial" : id,
+              "unidade:" + id, judiciais.has(id) ? id + " · " + rotuloUnidadeJudicial(dados, id) : id,
             ])]);
             unidade.corpo.value = "todas";
             const resumo = document.createElement("p");
@@ -1483,12 +1483,16 @@
       }
     }
 
+    function rotuloUnidadeJudicial(dados, unidade) {
+      return dados.unidadesJudiciaisOrigem?.[unidade] === "outro_escritorio" ? "Judicial · Outro escritório" : "Judicial";
+    }
+
     function mostrarListasCaptacao(dados, selecao, listas, regua, posicao) {
       const corresponde = unidade => selecao === "todas" || "unidade:" + unidade === selecao;
       listas.replaceChildren();
       const unidadesJudiciais = new Set(dados.unidadesJudiciais ?? []);
       const judiciais = [...unidadesJudiciais].filter(corresponde);
-      if (judiciais.length) listar(listas, "Unidades judiciais", judiciais.map(unidade => unidade + " · Judicial"));
+      if (judiciais.length) listar(listas, "Unidades judiciais", judiciais.map(unidade => unidade + " · " + rotuloUnidadeJudicial(dados, unidade)));
       if (!dados.cobertura || dados.contatos.length) listar(listas, "Responsáveis encontrados", dados.contatos.filter(c => corresponde(c.unidade)).map(c =>
         [c.unidade, c.nome, c.email].filter(Boolean).join(" · ")
       ));
@@ -1507,8 +1511,9 @@
       const situacoesAcordos = new Map(dados.acordos.map(a => [a.numero, a.situacao]));
       listar(listas, tituloCotas, dados.cotas.filter(c => corresponde(c.unidade) && !quitadas.has(chaveRecibo(c)) && !emAcordo.has(chaveRecibo(c))).map(c => [
         c.unidade, "Recibo " + c.recibo, c.vencimento, moeda.format(c.valores.at(-1) / 100),
-        c.bloqueioRubrica ? "Bloqueada · " + c.bloqueioRubrica : unidadesJudiciais.has(c.unidade) && c.valores.at(-1) > 0
-          ? "Judicial" : statusCota(c.vencimento, hoje) ?? statusDaRegua(c),
+        c.bloqueioRubrica ? "Bloqueada · " + c.bloqueioRubrica : null,
+        c.judicial === true || unidadesJudiciais.has(c.unidade) ? rotuloUnidadeJudicial(dados, c.unidade)
+          : c.bloqueioRubrica ? null : statusCota(c.vencimento, hoje) ?? statusDaRegua(c),
         c.acordoOrigem ? "Acordo " + c.acordoOrigem : null, situacoesAcordos.get(c.acordoOrigem),
       ].filter(Boolean).join(" · ")));
       for (const [titulo, status, cotas] of [
@@ -1517,6 +1522,7 @@
       ]) {
         const linhas = [...cotas.values()].filter(c => corresponde(c.unidade)).map(c => [
           c.unidade, "Recibo " + c.recibo, c.vencimento, status,
+          unidadesJudiciais.has(c.unidade) ? rotuloUnidadeJudicial(dados, c.unidade) : null,
           [...c.acordos].map(numero => "Acordo " + numero).join(", "),
         ].filter(Boolean).join(" · "));
         if (linhas.length) listar(listas, titulo, linhas);
