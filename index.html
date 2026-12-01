@@ -21,7 +21,31 @@
           <input id="email" type="email" autocomplete="username" required>
           <label for="password">Senha</label>
           <input id="password" type="password" autocomplete="current-password" required>
-          <button id="enter" type="submit" disabled>Entrar <span aria-hidden="true">→</span></button>
+          <div class="acoes-login">
+            <button id="enter" type="submit" disabled>Entrar <span aria-hidden="true">→</span></button>
+            <button id="esqueci-senha" class="botao-link" type="button" disabled>Esqueci minha senha</button>
+          </div>
+        </form>
+        <form id="recuperar-senha" method="post" aria-labelledby="titulo-recuperar-senha" hidden>
+          <h2 id="titulo-recuperar-senha">Recuperar senha</h2>
+          <p>A recuperação por e-mail está disponível para membros da organização no Supabase.</p>
+          <label for="email-recuperacao">E-mail</label>
+          <input id="email-recuperacao" type="email" autocomplete="email" required>
+          <div class="acoes-login">
+            <button type="submit">Enviar link</button>
+            <button class="botao-link" type="button" data-voltar-login>Voltar ao login</button>
+          </div>
+        </form>
+        <form id="redefinir-senha" method="post" aria-labelledby="titulo-redefinir-senha" hidden>
+          <h2 id="titulo-redefinir-senha">Definir nova senha</h2>
+          <label for="nova-senha">Nova senha</label>
+          <input id="nova-senha" type="password" autocomplete="new-password" required>
+          <label for="confirmar-nova-senha">Confirme a nova senha</label>
+          <input id="confirmar-nova-senha" type="password" autocomplete="new-password" required>
+          <div class="acoes-login">
+            <button type="submit">Salvar nova senha</button>
+            <button class="botao-link" type="button" data-voltar-login>Voltar ao login</button>
+          </div>
         </form>
         <p id="status" role="status"></p>
       </div>
@@ -213,8 +237,10 @@
     import { acordoEmAndamento, calcularRanking, ehAcordoJudicial, lerReguaRanking } from "./ranking.mjs";
     import { montarMensageria, configurarMensageria } from "./mensageria.mjs";
     import { configurarAdministracao, modulosEspelho } from "./configuracoes.mjs";
+    import { configurarRecuperacaoSenha } from "./recuperacao-senha.mjs";
     const authUrl = "https://jrctpldzavctwaqiepul.supabase.co/auth/v1";
     const apiKey = "sb_publishable_TrF0lI26AdHZ1ksG650lPA_N6JrTYCz";
+    const entrada = document.querySelector(".entrada");
     const login = document.querySelector("#login");
     const email = document.querySelector("#email");
     const password = document.querySelector("#password");
@@ -223,6 +249,7 @@
     const signedIn = document.querySelector("#signed-in");
     const account = document.querySelector("#account");
     const status = document.querySelector("#status");
+    const esqueciSenha = document.querySelector("#esqueci-senha");
     const statusSessao = document.querySelector("#status-sessao");
     const result = document.querySelector("#result");
     const espelhamentoGeral = document.querySelector("#espelhamento-geral");
@@ -1906,7 +1933,9 @@
     login.addEventListener("submit", async (event) => {
       event.preventDefault();
       enter.disabled = true;
+      esqueciSenha.disabled = true;
       status.textContent = "";
+      delete status.dataset.sucesso;
       try {
         const response = await fetch(authUrl + "/token?grant_type=password", {
           method: "POST",
@@ -1941,6 +1970,7 @@
         if (perfil.administrador) void mostrarKeila(accessToken);
         statusSessao.textContent = "";
         account.textContent = "Sessão iniciada como " + session.user.email + ".";
+        entrada.hidden = true;
         login.hidden = true;
         signedIn.hidden = false;
         exit.focus();
@@ -1983,6 +2013,7 @@
       } finally {
         password.value = "";
         enter.disabled = false;
+        esqueciSenha.disabled = false;
       }
     });
 
@@ -2013,12 +2044,14 @@
         mensageria.textContent = "";
         signedIn.hidden = true;
         mostrarInicio();
+        entrada.hidden = false;
         login.hidden = false;
         exit.disabled = false;
         email.focus();
       }
     });
 
+    configurarRecuperacaoSenha({ authUrl, apiKey, login, email, password, status, esqueciSenha });
     enter.disabled = false;
   </script>
 </body>

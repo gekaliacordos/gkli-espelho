@@ -83,13 +83,16 @@ form:not([hidden]) { display: grid; gap: .65rem; }
   box-shadow: 0 15px 48px #00476510;
 }
 
-.entrada:has(#login[hidden]), #signed-in:has(#inicio[hidden]) .inicio-hero { display: none; }
+#signed-in:has(#inicio[hidden]) .inicio-hero { display: none; }
 .entrada-conteudo { z-index: 1; padding: clamp(1.5rem, 5vw, 4rem); }
 .entrada-conteudo > p:not([role]) { max-width: 32ch; margin: .85rem 0 1.6rem; color: var(--suave); }
-#login { max-width: 24rem; }
-#login label, label[for="catalog-filter"] { color: var(--petroleo-escuro); font-weight: 750; }
-#login input { margin-bottom: .3rem; }
-#enter { justify-self: start; display: flex; align-items: center; gap: .95rem; margin-block-start: .55rem; }
+.entrada form { max-width: 24rem; }
+.entrada form label, label[for="catalog-filter"] { color: var(--petroleo-escuro); font-weight: 750; }
+.entrada form input, .entrada form h2 { margin-bottom: .3rem; }
+.entrada form > p { margin: 0; color: var(--suave); }
+.acoes-login { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-block-start: .55rem; }
+#enter { display: flex; align-items: center; gap: .95rem; }
+.acoes-login .botao-link { padding-inline: .15rem; background: transparent; color: var(--petroleo-escuro); text-decoration: underline; }
 
 .entrada-foto {
   position: absolute;
@@ -220,6 +223,7 @@ button {
 button:hover { background-color: var(--petroleo); }
 button:disabled { opacity: .65; cursor: not-allowed; }
 #status, #status-sessao { color: var(--erro); }
+#status[data-sucesso] { color: var(--petroleo-escuro); }
 #status:empty, #status-sessao:empty, .simulacao-compartilhar [role="status"]:empty { display: none; }
 
 details { border-top: 1px solid var(--borda); padding: .7rem 0; }
