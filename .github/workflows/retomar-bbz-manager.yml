@@ -5,6 +5,9 @@ on:
       bbz:
         description: BBZ com cotas e acordos pendentes
         type: string
+      bbz_cotas:
+        description: BBZ com apenas cotas pendentes
+        type: string
       bbz_acordos:
         description: BBZ com apenas acordos pendentes
         type: string
@@ -40,7 +43,8 @@ jobs:
         env:
           PORTAL: ${{ matrix.portal }}
           COMPLETOS: ${{ inputs[matrix.portal] }}
-          PARCIAIS: ${{ matrix.portal == 'bbz' && inputs.bbz_acordos || matrix.portal == 'manager' && inputs.manager_cotas || '' }}
+          SO_COTAS: ${{ inputs[format('{0}_cotas', matrix.portal)] }}
+          SO_ACORDOS: ${{ matrix.portal == 'bbz' && inputs.bbz_acordos || '' }}
           ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
           ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
         run: |
@@ -56,13 +60,14 @@ jobs:
               lote=$(IFS=,; printf '%s' "${codigos[*]:i:3}")
               inicio=$(date +%s)
               echo "Lote $fase: $lote"
-              if ! node captacao/executar-nuvem.mjs "$PORTAL" "$lote" "$fase"; then falhas=$((falhas+1)); fi
+              local prazo=45000
+              if [[ "$fase" == cotas ]]; then prazo=120000; fi
+              if ! ESPELHO_PRAZO_DOWNLOAD_COTAS="$prazo" node captacao/executar-nuvem.mjs "$PORTAL" "$lote" "$fase"; then falhas=$((falhas+1)); fi
               echo "Lote concluído em $(($(date +%s)-inicio))s"
               if ((i+3<${#codigos[@]})); then sleep 10; fi
             done
           }
-          fase=acordos
-          if [[ "$PORTAL" == manager ]]; then fase=cotas; fi
-          lotes "$PARCIAIS" "$fase"
+          lotes "$SO_COTAS" cotas
+          lotes "$SO_ACORDOS" acordos
           lotes "$COMPLETOS" ambos
           ((falhas==0))

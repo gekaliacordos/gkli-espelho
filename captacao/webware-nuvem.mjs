@@ -28,7 +28,8 @@ export async function lerCotasWebware(pagina, titulo) {
   const btn = pagina.getByText(/Exportar Excel/i).first()
   await btn.waitFor({ timeout: 75_000 })
   const dono = pagina.page ? pagina.page() : pagina
-  const download = dono.waitForEvent('download', { timeout: 45_000 })
+  const prazo = process.env.ESPELHO_PRAZO_DOWNLOAD_COTAS === '120000' ? 120_000 : 45_000
+  const download = dono.waitForEvent('download', { timeout: prazo })
   download.catch(() => {})
   await btn.click()
   const bytes = await readFile(await (await download).path())
