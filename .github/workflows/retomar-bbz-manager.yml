@@ -1,0 +1,68 @@
+name: Retomar captações BBZ e Manager
+on:
+  workflow_dispatch:
+    inputs:
+      bbz:
+        description: BBZ com cotas e acordos pendentes
+        type: string
+      bbz_acordos:
+        description: BBZ com apenas acordos pendentes
+        type: string
+      manager:
+        description: Manager com cotas e acordos pendentes
+        type: string
+      manager_cotas:
+        description: Manager com apenas cotas pendentes
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: retomar-bbz-manager
+jobs:
+  retomar:
+    strategy:
+      fail-fast: false
+      matrix:
+        portal: [bbz, manager]
+    concurrency:
+      group: captar-portal-${{ matrix.portal }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome
+      - name: Captar em lotes de três alvos
+        env:
+          PORTAL: ${{ matrix.portal }}
+          COMPLETOS: ${{ inputs[matrix.portal] }}
+          PARCIAIS: ${{ matrix.portal == 'bbz' && inputs.bbz_acordos || matrix.portal == 'manager' && inputs.manager_cotas || '' }}
+          ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
+          ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
+        run: |
+          set -euo pipefail
+          falhas=0
+          lotes() {
+            local lista="$1" fase="$2"
+            local -a codigos
+            [[ -n "$lista" ]] || return 0
+            [[ "$lista" =~ ^($PORTAL-[0-9]+)(,$PORTAL-[0-9]+)*$ ]] || return 2
+            IFS=, read -r -a codigos <<< "$lista"
+            for ((i=0; i<${#codigos[@]}; i+=3)); do
+              lote=$(IFS=,; printf '%s' "${codigos[*]:i:3}")
+              inicio=$(date +%s)
+              echo "Lote $fase: $lote"
+              if ! node captacao/executar-nuvem.mjs "$PORTAL" "$lote" "$fase"; then falhas=$((falhas+1)); fi
+              echo "Lote concluído em $(($(date +%s)-inicio))s"
+              if ((i+3<${#codigos[@]})); then sleep 10; fi
+            done
+          }
+          fase=acordos
+          if [[ "$PORTAL" == manager ]]; then fase=cotas; fi
+          lotes "$PARCIAIS" "$fase"
+          lotes "$COMPLETOS" ambos
+          ((falhas==0))

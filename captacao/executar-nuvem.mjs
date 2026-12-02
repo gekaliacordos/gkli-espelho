@@ -7,7 +7,7 @@ import { coletarManager } from './manager.mjs'
 import { coletarHabitacional } from './habitacional.mjs'
 import { coletarOma } from './oma.mjs'
 
-const [portal, selecao] = process.argv.slice(2)
+const [portal, selecao, fase] = process.argv.slice(2)
 const solicitados = new Set(selecao?.split(',').map(alvo => alvo.trim()).filter(Boolean) ?? [])
 const vistos = new Set()
 const nomes = { lello: 'Lello', bbz: 'BBZ', manager: 'Manager', graiche: 'Graiche', habitacional: 'Habitacional', oma: 'OMA',
@@ -25,6 +25,20 @@ async function gravar(codigo, nome, cotas, acordos) {
     const { rows: [anterior] } = await banco.query(
       'select condominio, dados from public.captacoes where codigo_condominio = $1 order by captado_em desc limit 1', [codigo])
     const antes = anterior?.dados ?? {}
+    if (fase && cotas?.cotas?.length === 0 && antes.cotas?.length) {
+      falhas++
+      console.error(codigo, 'cotas', 'vazio divergente; posição anterior preservada')
+      cotas = undefined
+    }
+    if (fase && acordos?.length === 0 && antes.acordos?.length) {
+      falhas++
+      console.error(codigo, 'acordos', 'vazio divergente; posição anterior preservada')
+      acordos = undefined
+    }
+    if (!cotas && !Array.isArray(acordos)) {
+      await banco.query('rollback')
+      return
+    }
     const { acordos: ignorarAcordos, unidades: unidadesCotas, contatos, ...dadosCotas } = cotas ?? {}
     const recibos = dadosCotas.cotas ?? antes.cotas ?? []
     const novosAcordos = acordos ?? antes.acordos ?? []
@@ -63,6 +77,7 @@ async function visitar(codigo, nome, coletar) {
   vistos.add(codigo)
   visitados++
   const etapa = async (nomeEtapa, fazer) => {
+    if (fase && fase !== 'ambos' && ['cotas','acordos'].includes(nomeEtapa) && nomeEtapa !== fase) return undefined
     try {
       return await fazer()
     } catch (erro) {
@@ -78,6 +93,8 @@ async function visitar(codigo, nome, coletar) {
 }
 
 try {
+  if (fase && (!['bbz','manager'].includes(portal) || !solicitados.size || !['ambos','cotas','acordos'].includes(fase)))
+    throw Error('Retomada fora do escopo.')
   if (!nomes[portal]) throw Error('Portal desconhecido.')
   const segredo = process.env.ESPELHO_PORTAIS_B64
   if (!segredo) throw Error('Segredo dos portais indisponível.')
