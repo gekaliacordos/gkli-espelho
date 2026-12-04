@@ -113,7 +113,9 @@ function conciliar(cotas, acordos) {
     totalInadimplencia: cotas.cotas.reduce((s, c) => s + c.valores.at(-1), 0) }
 }
 
-const tokenHabita = texto => texto.match(/paravoce@habita\.com\.br[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})/i)?.[1]
+const tokensHabita = texto => [...texto.matchAll(
+  /paravoce@habita\.com\.br\b[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})\b/gi,
+)].map(mensagem => mensagem[1])
 
 export async function coletarHabitacional(credenciais, visitar) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -139,8 +141,9 @@ export async function coletarHabitacional(credenciais, visitar) {
     ]).catch(() => {})
     if (await nao.isVisible()) await nao.click()
     etapa = 'caixa de entrada'
-    await caixa.getByText(/Habita Para Você.*Envio de Token/).first().waitFor({ timeout: 45_000 })
-    const anterior = tokenHabita(await caixa.locator('body').innerText())
+    await caixa.waitForURL(u => u.origin === 'https://outlook.office.com', { timeout: 45_000 })
+    await caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i).filter({ visible: true }).first().waitFor({ timeout: 45_000 })
+    const anteriores = new Set(tokensHabita(await caixa.locator('body').innerText()))
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== origem) throw Error('Origem do portal Habitacional divergente.')
@@ -151,11 +154,11 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'recebimento do código'
     let token
     for (let i = 0; i < 60; i++) {
-      token = tokenHabita(await caixa.locator('body').innerText())
-      if (token && token !== anterior) break
+      token = tokensHabita(await caixa.locator('body').innerText()).find(codigo => !anteriores.has(codigo))
+      if (token) break
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
-    if (!token || token === anterior || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
+    if (!token || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
     etapa = 'autenticação no portal'
     await pagina.locator('#token').fill(token)
     await avancar.click()
