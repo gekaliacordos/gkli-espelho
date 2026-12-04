@@ -21,6 +21,7 @@ export function interpretarTabela(linhas, { vazioConfirmado = false } = {}) {
   const acordos = []
   let atual = null
   let totalGeral = null
+  let subtotalDeGradeVazia = false
   for (const linha of linhas.slice(cabecalho + 1)) {
     const c = expandirLinha(linha)
     if (c.every((v) => !v)) continue
@@ -29,11 +30,19 @@ export function interpretarTabela(linhas, { vazioConfirmado = false } = {}) {
       continue
     }
     if (normalizar(c[0]).includes('total')) {
-      if (!atual) throw new Error('Subtotal sem acordo correspondente.')
-      atual.total = { valor_centavos: centavos(c[7], 0), recebido_centavos: centavos(c[9], 0), saldo_centavos: centavos(c[10], 0), percentual_quitado: c[11] || null }
+      const subtotal = { valor_centavos: centavos(c[7], 0), recebido_centavos: centavos(c[9], 0), saldo_centavos: centavos(c[10], 0) }
+      if (!atual) {
+        if (!vazioConfirmado || acordos.length || Object.values(subtotal).some(valor => valor !== 0)) {
+          throw new Error('Subtotal sem acordo correspondente.')
+        }
+        subtotalDeGradeVazia = true
+        continue
+      }
+      atual.total = { ...subtotal, percentual_quitado: c[11] || null }
       atual = null
       continue
     }
+    if (subtotalDeGradeVazia) throw new Error('Linha inesperada após subtotal da grade vazia.')
     // O portal também usa rótulos como ENTRADA, BLOQ/JUDICIAL e 26 A 41/120.
     // Preserva o texto original; o vínculo, a data, as moedas e os totais validam a linha.
     if (c.length !== 12 || !c[5] || !/^\d{2}\/\d{2}\/\d{4}$/.test(c[6])) {
