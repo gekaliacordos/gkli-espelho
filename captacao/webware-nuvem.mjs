@@ -24,11 +24,11 @@ export const alvosBbZ = [
   [1679, 'LIVING WELLNESS ACLIMACAO CENTRAL'], [1341, 'VIVAZ ESTACAO VILA PRUDENTE'],
 ]
 
-export async function lerCotasWebware(pagina, titulo) {
+export async function lerCotasWebware(pagina, titulo, prazoPersonalizado) {
   const btn = pagina.getByText(/Exportar Excel/i).first()
-  await btn.waitFor({ timeout: 75_000 })
+  await btn.waitFor({ timeout: prazoPersonalizado ?? 75_000 })
   const dono = pagina.page ? pagina.page() : pagina
-  const prazo = process.env.ESPELHO_PRAZO_DOWNLOAD_COTAS === '120000' ? 120_000 : 45_000
+  const prazo = prazoPersonalizado ?? (process.env.ESPELHO_PRAZO_DOWNLOAD_COTAS === '120000' ? 120_000 : 45_000)
   const download = dono.waitForEvent('download', { timeout: prazo })
   download.catch(() => {})
   await btn.click()
