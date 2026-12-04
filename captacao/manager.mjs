@@ -96,7 +96,10 @@ export async function coletarManager(credenciais, visitar) {
                 [/^Valor monetário/, 'valor monetário inválido'],
                 [/^Valores das parcelas|^Soma dos acordos/, 'total divergente'],
                 [/^Relatório sem total/, 'total geral ausente'],
-                [/^Subtotal|^Acordo anterior|^Acordo sem subtotal|^Parcela sem identificação/, 'estrutura divergente'],
+                [/^Subtotal sem acordo/, 'subtotal sem acordo'],
+                [/^Acordo anterior sem subtotal/, 'acordo anterior sem subtotal'],
+                [/^Acordo sem subtotal final/, 'acordo sem subtotal final'],
+                [/^Parcela sem identificação/, 'parcela sem identificação do acordo'],
               ].find(([padrao]) => padrao.test(erro.message))?.[1] ?? 'erro de leitura'
               console.info('manager-' + alvo.codigo, 'grade de acordos', motivo)
               throw erro
