@@ -3,6 +3,7 @@ import parsePdf from 'pdf-parse/lib/pdf-parse.js'
 import { centavos } from './condopro.mjs'
 
 const origem = 'https://apps.habita.com.br'
+const origensOutlook = new Set(['https://outlook.office.com', 'https://outlook.office365.com', 'https://outlook.cloud.microsoft'])
 export const alvosHabitacional = [
   ['3118', 'MAIS ESTILO & DESIGN MORUMBI', 'Residencial Mais Estilo & Design Morumbi'],
   ['3145', 'METROCASA MORUMBI', 'Residencial Metrocasa Morumbi'],
@@ -137,13 +138,18 @@ export async function coletarHabitacional(credenciais, visitar) {
     const nao = caixa.getByRole('button', { name: /^(Não|No)$/ })
     await Promise.race([
       nao.waitFor({ timeout: 15_000 }),
-      caixa.waitForURL(u => u.origin === 'https://outlook.office.com', { timeout: 15_000 }),
+      caixa.waitForURL(u => origensOutlook.has(u.origin), { timeout: 15_000 }),
     ]).catch(() => {})
     if (await nao.isVisible()) await nao.click()
+    etapa = 'redirecionamento ao Outlook'
+    await caixa.waitForURL(u => origensOutlook.has(u.origin), { timeout: 45_000 })
     etapa = 'caixa de entrada'
-    await caixa.waitForURL(u => u.origin === 'https://outlook.office.com', { timeout: 45_000 })
     await caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i).filter({ visible: true }).first().waitFor({ timeout: 45_000 })
-    const anteriores = new Set(tokensHabita(await caixa.locator('body').innerText()))
+    const lerTokens = async () => {
+      if (!origensOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da caixa de entrada divergente.')
+      return tokensHabita(await caixa.locator('body').innerText())
+    }
+    const anteriores = new Set(await lerTokens())
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== origem) throw Error('Origem do portal Habitacional divergente.')
@@ -154,7 +160,7 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'recebimento do código'
     let token
     for (let i = 0; i < 60; i++) {
-      token = tokensHabita(await caixa.locator('body').innerText()).find(codigo => !anteriores.has(codigo))
+      token = (await lerTokens()).find(codigo => !anteriores.has(codigo))
       if (token) break
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
