@@ -144,7 +144,14 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'redirecionamento ao Outlook'
     await caixa.waitForURL(u => origensOutlook.has(u.origin), { timeout: 45_000 })
     etapa = 'caixa de entrada'
-    await caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i).filter({ visible: true }).first().waitFor({ timeout: 45_000 })
+    if (!new URL(caixa.url()).pathname.startsWith('/mail/')) {
+      await caixa.goto(new URL('/mail/', caixa.url()).href, { waitUntil: 'domcontentloaded' })
+    }
+    const nomeCaixa = /^(?:Caixa de Entrada|Inbox)(?:\s|$)/i
+    const caixaAberta = caixa.getByRole('treeitem', { name: nomeCaixa })
+      .or(caixa.getByText(/Habita Para Você.*Envio de Token/))
+      .or(caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i)).filter({ visible: true }).first()
+    await caixaAberta.waitFor({ timeout: 45_000 })
     const lerTokens = async () => {
       if (!origensOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da caixa de entrada divergente.')
       return tokensHabita(await caixa.locator('body').innerText())
@@ -196,6 +203,14 @@ export async function coletarHabitacional(credenciais, visitar) {
       })
     }
   } catch (erro) {
+    if (etapa === 'caixa de entrada') {
+      const semCaixa = await caixa.getByText(/mailbox (?:couldn't be found|not found|isn.t available)|caixa de correio .*n.o (?:est. dispon.vel|foi encontrada)/i).first().isVisible()
+      const erroOutlook = await caixa.getByText(/something went wrong|algo deu errado|something didn.t work|ocorreu um erro/i).first().isVisible()
+      const rota = new URL(caixa.url()).pathname
+      const estado = semCaixa ? 'caixa indisponível' : erroOutlook || /\/error(?:\/|$)/i.test(rota) ? 'erro do Outlook'
+        : origensOutlook.has(new URL(caixa.url()).origin) && rota.startsWith('/mail/') ? 'interface da caixa não reconhecida' : 'fora da caixa de entrada'
+      console.info('Outlook da Habitacional:', estado)
+    }
     console.error('Habitacional:', etapa, erro.name === 'TimeoutError' ? 'tempo esgotado' : 'falhou')
     throw erro
   } finally {
