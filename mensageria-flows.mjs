@@ -73,12 +73,23 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
     if (pedido !== requisicao || token !== obterToken()) return;
     lista.replaceChildren();
     if (!flows.length) criar("p", "Nenhum Flow preparado.", lista);
-    for (const flow of flows) {
+    const emRevisao = flows.filter(flow => flow.estado === "revisao");
+    if (emRevisao.length) {
+      criar("p", emRevisao.length + (emRevisao.length === 1 ? " Flow em revisão" : " Flows em revisão"), lista)
+        .className = "estado-destaque";
+    }
+    for (const flow of [...emRevisao, ...flows.filter(item => item.estado !== "revisao")]) {
       const painel = criar("details", "", lista);
       painel.dataset.flow = flow.id;
       painel.open = abertos.has(flow.id);
-      criar("summary", [flow.canal === "email" ? "E-mail" : "WhatsApp", estados[flow.estado],
-        `${flow.mensagens.length} mensagem(ns)`, dataHora.format(new Date(flow.criado_em))].join(" · "), painel);
+      const resumo = criar("summary", [flow.canal === "email" ? "E-mail" : "WhatsApp",
+        flow.estado !== "revisao" && estados[flow.estado], `${flow.mensagens.length} mensagem(ns)`,
+        dataHora.format(new Date(flow.criado_em))].filter(Boolean).join(" · "), painel);
+      if (flow.estado === "revisao") {
+        const estado = criar("span", estados.revisao);
+        estado.className = "estado-destaque";
+        resumo.prepend(estado, " ");
+      }
       criar("p", "Captação de " + dataHora.format(new Date(flow.captado_em)), painel);
       if (flow.agendado_em) criar("p", "Agenda · " + dataHora.format(new Date(flow.agendado_em)) + " (São Paulo)", painel);
       if (flow.estado === "agendado") criar("p", "A simulação roda automaticamente a partir do horário agendado.", painel);

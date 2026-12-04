@@ -552,6 +552,12 @@
           const titulo = document.createElement("summary");
           titulo.textContent = [registro.condominio, registro.unidade && "Unidade " + registro.unidade,
             registro.assunto, registro.estado].filter(Boolean).join(" · ");
+          if (registro.situacao === "andamento") {
+            const badge = document.createElement("span");
+            badge.className = "estado-destaque";
+            badge.textContent = "Em andamento";
+            titulo.prepend(badge, " ");
+          }
           ficha.append(titulo);
           const historico = registro.historico.map(evento => {
             const item = document.createElement("div");
@@ -675,7 +681,6 @@
           }
           return ficha;
         });
-        const normalizarBusca = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
         function aplicarFiltros() {
           const termo = normalizarBusca(busca.value);
           const visiveis = fichas.filter((_, indice) => {
@@ -686,8 +691,12 @@
               [registro.condominio, registro.unidade, registro.assunto].some(valor => normalizarBusca(valor).includes(termo));
           });
           resultado.textContent = visiveis.length === 1 ? "1 atendimento encontrado" : visiveis.length + " atendimentos encontrados";
+          const aberto = lista.querySelector("details")?.open;
           lista.replaceChildren();
-          if (visiveis.length) listar(lista, "Negociações", visiveis);
+          if (visiveis.length) {
+            listar(lista, "Negociações", visiveis);
+            lista.querySelector("details").open = aberto ?? visiveis.some(ficha => ficha.querySelector("summary .estado-destaque"));
+          }
         }
         filtros.addEventListener("change", aplicarFiltros);
         busca.addEventListener("input", aplicarFiltros);
@@ -707,7 +716,14 @@
         });
         if (token !== accessToken) return;
         painel.replaceChildren();
-        const itens = filas.map(caso => {
+        const emRevisao = filas.filter(caso => caso.estado === "revisao").length;
+        if (emRevisao) {
+          const aviso = document.createElement("p");
+          aviso.className = "estado-destaque";
+          aviso.textContent = emRevisao + (emRevisao === 1 ? " atendimento em revisão" : " atendimentos em revisão");
+          painel.append(aviso);
+        }
+        const itens = [...filas].sort((a, b) => Number(b.estado === "revisao") - Number(a.estado === "revisao")).map(caso => {
           const ficha = document.createDocumentFragment();
           const cabecalho = document.createElement("strong");
           cabecalho.textContent = caso.assunto;
@@ -716,9 +732,12 @@
             caso.unidade ? "Unidade " + caso.unidade : "Unidade a conferir", (caso.solicitado ?? "")
               .replace("Espelho com mais de sete dias.", "Dados do Reflex com mais de sete dias.")
               .replace("Divergência entre o Espelhar e a Lello.", "Divergência entre o Reflex e a Lello.")
-              .replace("Cotas e parcelas conferidas no Espelhar.", "Cotas e parcelas conferidas no Reflex."),
-            caso.estado === "coleta" ? "Aguardando coleta" : "Em revisão"].join(" · ");
-          ficha.append(cabecalho, dados);
+              .replace("Cotas e parcelas conferidas no Espelhar.", "Cotas e parcelas conferidas no Reflex.")
+          ].filter(Boolean).join(" · ");
+          const estado = document.createElement("span");
+          estado.className = caso.estado === "revisao" ? "estado-destaque" : "estado-neutro";
+          estado.textContent = caso.estado === "coleta" ? "Aguardando coleta" : "Em revisão";
+          ficha.append(estado, " ", cabecalho, dados);
           if (caso.rascunho) {
             const texto = document.createElement("textarea");
             texto.readOnly = true;
@@ -730,6 +749,7 @@
           return ficha;
         });
         listar(painel, "Atendimentos recentes", itens);
+        painel.querySelector("details").open = emRevisao > 0;
       } catch {
         if (token === accessToken) painel.textContent = "A fila da Keila está indisponível.";
       }
@@ -1472,6 +1492,45 @@
       return { coluna, corpo };
     }
 
+    const buscasConsulta = new WeakMap();
+    const normalizarBusca = texto => String(texto ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+
+    function buscarNaLista(lista, rotulo) {
+      const campo = document.createElement("input");
+      campo.type = "search";
+      campo.className = "busca-lista";
+      campo.placeholder = rotulo;
+      campo.setAttribute("aria-label", rotulo);
+      campo.setAttribute("aria-controls", lista.id);
+      const mensagem = document.createElement("small");
+      mensagem.className = "busca-lista-status";
+      mensagem.setAttribute("role", "status");
+      lista.before(campo, mensagem);
+      let opcoes = [];
+      function filtrar() {
+        const selecionado = lista.value;
+        const busca = normalizarBusca(campo.value);
+        const encontradas = opcoes.slice(1).filter(opcao => normalizarBusca(opcao.textContent).includes(busca));
+        const permitidas = new Set(encontradas);
+        lista.replaceChildren(...opcoes.filter((opcao, indice) =>
+          indice === 0 || permitidas.has(opcao) || (selecionado && opcao.value === selecionado)));
+        lista.value = selecionado;
+        mensagem.textContent = busca ? (encontradas.length ? encontradas.length + " resultado(s)" : "Nenhum resultado para a busca") : "";
+      }
+      campo.addEventListener("input", filtrar);
+      lista.addEventListener("change", filtrar);
+      buscasConsulta.set(lista, () => {
+        opcoes = [...lista.options];
+        campo.value = "";
+        campo.disabled = lista.disabled;
+        mensagem.textContent = "";
+      });
+      campo.disabled = lista.disabled;
+    }
+
+    buscarNaLista(condominioSim, "Buscar condomínio");
+    buscarNaLista(unidadeSim, "Buscar unidade");
+
     function opcoesConsulta(lista, itens, vazio = "Nenhum resultado", instrucao = "Selecione") {
       const marcador = new Option(itens.length ? instrucao : vazio, "");
       marcador.hidden = itens.length > 0 && lista !== condominioSim;
@@ -1480,6 +1539,7 @@
       lista.disabled = !itens.length;
       ajustarTamanhoSelecao(lista);
       lista.value = "";
+      buscasConsulta.get(lista)?.();
     }
 
     function montarColunas(destino, titulo, classe, partes, antes = []) {
@@ -1592,6 +1652,8 @@
         const status = document.createElement("div");
         status.setAttribute("role", "status");
         montarColunas(result, "Captações por condomínio", "colunas-captacao", [adm, condominio, unidade, detalhes], [status]);
+        buscarNaLista(condominio.corpo, "Buscar condomínio");
+        buscarNaLista(unidade.corpo, "Buscar unidade");
         opcoesConsulta(adm.corpo, opcoesAdministradoras(administradoras));
         let pedido = 0;
         let dados;
@@ -1637,19 +1699,7 @@
               "unidade:" + id, judiciais.has(id) ? id + " · " + rotuloUnidadeJudicial(dados, id) : id,
             ])]);
             unidade.corpo.value = "todas";
-            const resumo = document.createElement("p");
-            resumo.textContent = [
-              dados.cotasCaptadasEm
-                ? "Cotas captadas em " + dataHora.format(new Date(dados.cotasCaptadasEm))
-                : "Captado em " + dataHora.format(new Date(captacao.captado_em)),
-              dados.acordosCaptadosEm ? "Acordos captados em " + dataHora.format(new Date(dados.acordosCaptadosEm)) : null,
-            ].filter(Boolean).join(" · ");
-            status.replaceChildren(resumo);
-            if (dados.cobertura) {
-              const cobertura = document.createElement("p");
-              cobertura.textContent = dados.cobertura;
-              status.append(cobertura);
-            }
+            status.replaceChildren(resumoPosicaoCaptacao(captacao));
             mostrarListasCaptacao(dados, unidade.corpo.value, detalhes.corpo, regua, posicao);
           } catch {
             if (token === accessToken && atual === pedido) {
@@ -1890,6 +1940,54 @@
       return quadro;
     }
 
+    function resumoPosicaoCaptacao({ captado_em, dados }) {
+      const bloco = document.createElement("div");
+      bloco.className = "posicao-captacao";
+      const cobertura = dados.cobertura ?? "";
+      const cotasPendentes = /relatório de cotas pendente nesta execução/i.test(cobertura);
+      const acordosPendentes = /grade de acordos pendente nesta execução|acordos ainda não foram conferidos/i.test(cobertura);
+      const parcial = dados.captacaoParcial === true || cotasPendentes || acordosPendentes;
+      if (parcial) {
+        const aviso = document.createElement("div");
+        aviso.className = "aviso-parcial";
+        const titulo = document.createElement("strong");
+        titulo.textContent = "Captação parcial";
+        aviso.append(titulo);
+        if (cobertura) {
+          const detalhe = document.createElement("p");
+          detalhe.textContent = cobertura;
+          aviso.append(detalhe);
+        }
+        bloco.append(aviso);
+      }
+      const datas = document.createElement("dl");
+      const formatar = valor => {
+        const data = new Date(valor ?? "");
+        return Number.isNaN(data.getTime()) ? "Não informada" : dataHora.format(data);
+      };
+      for (const [rotulo, valor, pendente] of [
+        ["Registro da captação", captado_em, false],
+        ["Posição das cotas", dados.cotasCaptadasEm, cotasPendentes],
+        ["Posição dos acordos", dados.acordosCaptadosEm, acordosPendentes],
+      ]) {
+        const item = document.createElement("div");
+        const termo = document.createElement("dt");
+        const descricao = document.createElement("dd");
+        termo.textContent = rotulo;
+        descricao.textContent = formatar(valor);
+        if (pendente && valor) descricao.append(" · posição anterior");
+        item.append(termo, descricao);
+        datas.append(item);
+      }
+      bloco.append(datas);
+      if (cobertura && !parcial) {
+        const nota = document.createElement("p");
+        nota.textContent = cobertura;
+        bloco.append(nota);
+      }
+      return bloco;
+    }
+
     function exibirRanking(destino, captura, regua, administradora) {
       const ranking = calcularRanking(captura, regua);
       const documento = document.createElement("article");
@@ -1910,8 +2008,8 @@
       capa.append(marca);
       texto(capa, "h2", "Ranking de inadimplência");
       texto(capa, "p", captura.condominio, "ranking-condominio");
-      texto(capa, "p", administradora + " · Captação de " + dataHora.format(new Date(captura.captado_em)));
-      documento.append(capa);
+      texto(capa, "p", administradora);
+      documento.append(capa, resumoPosicaoCaptacao(captura));
 
       const indicadores = document.createElement("dl");
       indicadores.className = "ranking-indicadores";
@@ -1960,7 +2058,6 @@
       texto(conferencia, "p", "Recibos de acordo retirados do ranking: " + ranking.excluidas + " · " + formatarCentavos(ranking.saldoExcluido));
       if (Number.isSafeInteger(ranking.saldoFonte)) texto(conferencia, "p", "Saldo de cotas abertas na fonte: " + formatarCentavos(ranking.saldoFonte));
       texto(conferencia, "p", "Saldo de cotas do ranking: " + formatarCentavos(ranking.saldo));
-      if (captura.dados.cobertura) texto(conferencia, "p", captura.dados.cobertura, "ranking-nota");
       for (const aviso of ranking.avisos) texto(conferencia, "p", aviso, "ranking-aviso");
       documento.append(conferencia);
 
@@ -2041,6 +2138,7 @@
         conteudo.setAttribute("aria-live", "polite");
         montarColunas(destino, "Relatórios", "colunas-relatorios", [relatorio, adm, condominio]);
         destino.append(conteudo);
+        buscarNaLista(condominio.corpo, "Buscar condomínio");
         opcoesConsulta(relatorio.corpo, [["ranking", "Ranking de inadimplência"]]);
         opcoesConsulta(adm.corpo, [], "Selecione o relatório");
         opcoesConsulta(condominio.corpo, [], "Selecione a administradora");

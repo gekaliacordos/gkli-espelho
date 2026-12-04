@@ -23,6 +23,7 @@ function opcoes(select, itens) {
   const anteriores = new Set([...select.selectedOptions].map(item => item.value));
   select.replaceChildren(...itens.map(([id, nome]) => new Option(nome, id, false, anteriores.has(id))));
   select.disabled = !itens.length;
+  select.dispatchEvent(new Event("opcoes-atualizadas"));
 }
 
 const valores = select => new Set([...select.selectedOptions].map(item => item.value));
@@ -129,7 +130,32 @@ export async function montarMensageria({ destino, token, obterToken, consultar, 
       select.multiple = true;
       select.size = 6;
       select.setAttribute("aria-describedby", ajuda.id);
-      campo(grade, nome, select);
+      const bloco = elemento("div");
+      bloco.className = "mensageria-selecao";
+      select.setAttribute("aria-label", nome);
+      campo(bloco, nome, select);
+      const selecionados = elemento("details");
+      selecionados.className = "itens-selecionados";
+      const resumo = elemento("summary");
+      const lista = elemento("ul");
+      const contagem = elemento("small", "Nenhum item selecionado");
+      contagem.setAttribute("role", "status");
+      selecionados.append(resumo, lista);
+      bloco.append(contagem, selecionados);
+      grade.append(bloco);
+      function atualizarSelecao() {
+        const itens = [...select.selectedOptions];
+        contagem.textContent = itens.length
+          ? itens.length + (itens.length === 1 ? " item selecionado" : " itens selecionados")
+          : "Nenhum item selecionado";
+        resumo.textContent = "Ver seleção · " + itens.length;
+        selecionados.hidden = !itens.length;
+        contagem.classList.toggle("texto-visualmente-oculto", itens.length > 0);
+        lista.replaceChildren(...itens.map(item => elemento("li", item.textContent)));
+      }
+      select.addEventListener("change", atualizarSelecao);
+      select.addEventListener("opcoes-atualizadas", atualizarSelecao);
+      atualizarSelecao();
     }
     const config = elemento("div");
     config.className = "mensageria-opcoes";
