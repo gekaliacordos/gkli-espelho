@@ -75,7 +75,7 @@ function resumirAcordos(acordos, hoje) {
 export function prepararPendencia(base, portal, instante) {
   if (!base?.captadoEm) return { motivo: 'Posição da unidade indisponível. Conferir antes de responder.' }
   if (base.revisao) return { motivo: 'Há cotas com conciliação pendente. Conferir antes de responder.' }
-  if (precisaPortal(base, instante) && !portal) return { motivo: 'Espelho com mais de sete dias. Conferir a Lello antes de responder.' }
+  if (precisaPortal(base, instante) && !portal) return { motivo: 'Dados do Reflex com mais de sete dias. Conferir a Lello antes de responder.' }
   const hoje = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date(instante))
   try {
     const acordos = resumirAcordos(base.acordos, hoje)
@@ -91,7 +91,7 @@ export function prepararPendencia(base, portal, instante) {
         JSON.stringify(atuais.get(numero)?.linhas) !== JSON.stringify(item.linhas)) ||
         portalCotas.size !== cotas.size || [...cotas].some(([recibo, cota]) =>
           portalCotas.get(recibo)?.vencimento !== cota.vencimento || portalCotas.get(recibo)?.saldo !== cota.saldo))
-        return { motivo: 'Divergência entre o Espelhar e a Lello. Conferir as cotas e parcelas antes de responder.' }
+        return { motivo: 'Divergência entre o Reflex e a Lello. Conferir as cotas e parcelas antes de responder.' }
     }
     const formatar = data => data.split('-').reverse().join('/')
     const data = dataLocal.format(new Date(portal?.consultadoEm ?? base.captadoEm))
@@ -105,7 +105,7 @@ export function prepararPendencia(base, portal, instante) {
         'Parcela ' + p.numero + ' · ' + moeda.format(p.valor / 100) + ' · ' +
         (p.pagamento ? 'Paga em ' + formatar(p.pagamento) : 'Pendente · Vencimento ' + formatar(p.vencimento))).join('\n'))
     }
-    return { motivo: portal ? 'Cotas e parcelas conciliadas com a Lello.' : 'Cotas e parcelas conferidas no Espelhar.',
+    return { motivo: portal ? 'Cotas e parcelas conciliadas com a Lello.' : 'Cotas e parcelas conferidas no Reflex.',
       rascunho: secoes.join('\n\n') }
   } catch {
     return { motivo: 'Há dados de cotas ou parcelas que exigem conferência manual.' }

@@ -369,7 +369,7 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
 @page {
   size: A4;
   margin: 13mm 14mm 15mm;
-  @bottom-left { content: "GKLI Espelho"; color: #38475a; font: 9pt Nunito, sans-serif; }
+  @bottom-left { content: "Reflex"; color: #38475a; font: 9pt Nunito, sans-serif; }
   @bottom-right { content: counter(page) " / " counter(pages); color: #38475a; font: 9pt Nunito, sans-serif; }
 }
 

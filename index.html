@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Entrar | GKLI Espelho</title>
+  <title>Entrar | Reflex</title>
   <link rel="stylesheet" href="./espelho.css">
 </head>
 <body>
   <main>
     <header class="marca">
       <img src="./assets/gkli-marca.webp" alt="GKLI — Cobrança inteligente" width="145">
-      <span>Espelho</span>
+      <span>Reflex</span>
     </header>
     <section class="entrada">
       <div class="entrada-conteudo">
-        <h1>GKLI Espelho</h1>
+        <h1>Reflex</h1>
         <p>Acesse o cadastro de condomínios, confira captações e simule acordos.</p>
         <form id="login" method="post">
           <label for="email">E-mail</label>
@@ -28,7 +28,7 @@
         </form>
         <form id="recuperar-senha" method="post" aria-labelledby="titulo-recuperar-senha" hidden>
           <h2 id="titulo-recuperar-senha">Recuperar senha</h2>
-          <p>A recuperação por e-mail está disponível para membros da organização no Supabase.</p>
+          <p>Informe o e-mail que você usa para acessar o Reflex.</p>
           <label for="email-recuperacao">E-mail</label>
           <input id="email-recuperacao" type="email" autocomplete="email" required>
           <div class="acoes-login">
@@ -62,9 +62,9 @@
         </div>
       </div>
       <header class="inicio-hero">
-        <h1>GKLI Espelho</h1>
+        <h1>Reflex</h1>
       </header>
-      <nav id="inicio" class="home-cards" aria-label="Áreas do GKLI Espelho">
+      <nav id="inicio" class="home-cards" aria-label="Áreas do Reflex">
         <button type="button" class="home-card" data-area="cadastro-area" aria-controls="cadastro-area">
           <span class="card-icone card-icone-cadastro" aria-hidden="true"></span>
           <strong>Cadastro</strong><span>Consulte condomínios e acessos.</span>
@@ -353,6 +353,7 @@
         }
       }
       inicio.hidden = false;
+      document.title = signedIn.hidden ? "Entrar | Reflex" : "Reflex";
       voltarInicio.hidden = true;
       if (restaurarFoco) cardAtual?.focus();
       cardAtual = undefined;
@@ -365,6 +366,7 @@
         inicio.hidden = true;
         voltarInicio.hidden = false;
         area.hidden = false;
+        document.title = card.querySelector("strong").textContent + " | Reflex";
         area.focus();
         if (area.id === "atendimentos-area") void mostrarAtendimentos(accessToken);
       });
@@ -385,6 +387,10 @@
           lista.append(item);
         }
         detalhes.append(lista);
+      } else {
+        const aviso = document.createElement("p");
+        aviso.textContent = "Nenhum registro neste recorte.";
+        detalhes.append(aviso);
       }
       destino.append(detalhes);
     }
@@ -707,7 +713,10 @@
           cabecalho.textContent = caso.assunto;
           const dados = document.createElement("p");
           dados.textContent = [dataHora.format(new Date(caso.recebido_em)), caso.remetente,
-            caso.unidade ? "Unidade " + caso.unidade : "Unidade a conferir", caso.solicitado,
+            caso.unidade ? "Unidade " + caso.unidade : "Unidade a conferir", (caso.solicitado ?? "")
+              .replace("Espelho com mais de sete dias.", "Dados do Reflex com mais de sete dias.")
+              .replace("Divergência entre o Espelhar e a Lello.", "Divergência entre o Reflex e a Lello.")
+              .replace("Cotas e parcelas conferidas no Espelhar.", "Cotas e parcelas conferidas no Reflex."),
             caso.estado === "coleta" ? "Aguardando coleta" : "Em revisão"].join(" · ");
           ficha.append(cabecalho, dados);
           if (caso.rascunho) {
@@ -1961,7 +1970,7 @@
       imprimir.textContent = "Imprimir / salvar PDF";
       imprimir.addEventListener("click", () => {
         const tituloAnterior = document.title;
-        document.title = "Ranking - " + captura.condominio + " - " + ranking.posicao.slice(0, 7);
+        document.title = "Reflex - Ranking - " + captura.condominio + " - " + ranking.posicao.slice(0, 7);
         try { window.print(); } finally { document.title = tituloAnterior; }
       });
       destino.replaceChildren(imprimir, documento);
@@ -2103,7 +2112,7 @@
           select: "administrador,modulos", id: "eq." + session.user.id, limit: "1",
         });
         if (!perfil) {
-          status.textContent = "Sua conta ainda não tem acesso ao GKLI Espelho.";
+          status.textContent = "Sua conta ainda não tem acesso ao Reflex.";
           return;
         }
         const modulos = new Set(perfil.administrador ? modulosEspelho.map(([id]) => id) : perfil.modulos);
@@ -2120,6 +2129,7 @@
         entrada.hidden = true;
         login.hidden = true;
         signedIn.hidden = false;
+        document.title = "Reflex";
         exit.focus();
         const administradoras = (modulos.size) ? consultarEspelho(accessToken, "administradoras", {
           select: "chave,nome,nome_operacional,cadastro,espelhamento_automatico", order: "nome_operacional.asc,chave.asc",

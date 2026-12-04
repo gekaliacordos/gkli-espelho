@@ -122,9 +122,13 @@ export async function montarMensageria({ destino, token, obterToken, consultar, 
     const cota = elemento("select");
     const grade = elemento("div");
     grade.className = "mensageria-filtros";
+    const ajuda = elemento("p", "Para selecionar vários itens, use Ctrl (Windows) ou ⌘ (Mac). No celular, toque nas opções.");
+    ajuda.id = "mensageria-selecao-ajuda";
+    ajuda.className = "simulacao-ajuda";
     for (const [nome, select] of [["Carteiras", carteira], ["Condomínios", condominio], ["Unidades", unidade], ["Cotas", cota]]) {
       select.multiple = true;
       select.size = 6;
+      select.setAttribute("aria-describedby", ajuda.id);
       campo(grade, nome, select);
     }
     const config = elemento("div");
@@ -137,7 +141,7 @@ export async function montarMensageria({ destino, token, obterToken, consultar, 
     const feedback = elemento("p");
     feedback.setAttribute("role", "status");
     const previa = elemento("div");
-    destino.replaceChildren(elemento("h2", "Mensageria"), grade, config, gerar, feedback, previa);
+    destino.replaceChildren(elemento("h2", "Mensageria"), ajuda, grade, config, gerar, feedback, previa);
     const porCadastro = new Map(registros.map(item => [item.cadastro, item]));
     const porCaptura = new Map(capturas.map(item => [String(item.id), {
       item, registro: porCadastro.get(localizarCadastro(item, registros)),
