@@ -45,8 +45,9 @@ export async function coletarManager(credenciais, visitar) {
           const frame = pagina.frame({ name: 'conteudo' })
           await frame.goto(origem + '/bin/rt/rtPendentes.asp?u=', { waitUntil: 'domcontentloaded' })
           await filtrarWebware(frame)
-          const titulo = await frame.getByText(new RegExp('Condom[ií]nio:\\s*0*' + alvo.codigo + '\\s*-', 'i')).first().innerText()
-          return lerCotasWebware(frame, titulo.replace(/^.*?Condom[ií]nio:\s*\d+\s*-\s*/i, '').trim())
+          const titulo = await frame.getByText(new RegExp('Condom[ií]nio:\\s*0*' + alvo.codigo + '\\s*-', 'i')).first()
+            .innerText({ timeout: alvo.prazoCotasMs })
+          return lerCotasWebware(frame, titulo.replace(/^.*?Condom[ií]nio:\s*\d+\s*-\s*/i, '').trim(), alvo.prazoCotasMs)
         })
         const acordos = await etapa('acordos', async () => {
           const mudou = pagina.waitForEvent('framenavigated', {
@@ -80,9 +81,27 @@ export async function coletarManager(credenciais, visitar) {
                 linhas: tabela ? [...tabela.rows].map(r => [...r.cells].map(c => ({ texto: c.innerText.trim(), colspan: c.colSpan }))) : null,
               }
             })
-            if (!leitura.valido || (!leitura.linhas && !leitura.vazio)) throw Error('Recorte da grade não confirmado.')
+            if (!leitura.valido || (!leitura.linhas && !leitura.vazio)) {
+              console.info('manager-' + alvo.codigo, 'grade de acordos', leitura.valido ? 'tabela ausente' : 'recorte divergente')
+              throw Error('Recorte da grade não confirmado.')
+            }
             if (!leitura.linhas) continue
-            for (const acordo of interpretarTabela(leitura.linhas, { vazioConfirmado: leitura.vazio }).acordos) {
+            let resultados
+            try {
+              resultados = interpretarTabela(leitura.linhas, { vazioConfirmado: leitura.vazio }).acordos
+            } catch (erro) {
+              const motivo = [
+                [/^Cabeçalho/, 'cabeçalho divergente'],
+                [/^Linha inesperada/, 'linha divergente'],
+                [/^Valor monetário/, 'valor monetário inválido'],
+                [/^Valores das parcelas|^Soma dos acordos/, 'total divergente'],
+                [/^Relatório sem total/, 'total geral ausente'],
+                [/^Subtotal|^Acordo anterior|^Acordo sem subtotal|^Parcela sem identificação/, 'estrutura divergente'],
+              ].find(([padrao]) => padrao.test(erro.message))?.[1] ?? 'erro de leitura'
+              console.info('manager-' + alvo.codigo, 'grade de acordos', motivo)
+              throw erro
+            }
+            for (const acordo of resultados) {
               const id = [acordo.bloco, acordo.unidade, acordo.processo].join(':')
               if (processos.has(id)) throw Error('Processo repetido na grade da Manager.')
               processos.add(id)
