@@ -161,6 +161,16 @@
       </section>
       <section id="captacao-area" aria-label="Captação" tabindex="-1" hidden>
         <div id="espelhamento-geral"></div>
+        <form id="espelhamento-manual" class="espelhamento-manual" aria-label="Espelhamento manual" hidden>
+          <label>Administradora
+            <select id="espelhar-administradora" required disabled></select>
+          </label>
+          <label>Condomínio
+            <select id="espelhar-condominio" required disabled></select>
+          </label>
+          <button type="submit" disabled>Espelhar agora</button>
+          <p role="status"></p>
+        </form>
         <div id="result" aria-live="polite"></div>
       </section>
       <section id="relatorios-area" aria-label="Relatórios" tabindex="-1" hidden>
@@ -253,6 +263,7 @@
     const statusSessao = document.querySelector("#status-sessao");
     const result = document.querySelector("#result");
     const espelhamentoGeral = document.querySelector("#espelhamento-geral");
+    const espelhamentoManual = document.querySelector("#espelhamento-manual");
     const catalog = document.querySelector("#catalog");
     const relatorios = document.querySelector("#relatorios");
     const mensageria = document.querySelector("#mensageria");
@@ -784,6 +795,86 @@
           "O GitHub verifica a agenda diariamente às 6h23, horário de Brasília. A coleta pode rodar a partir do dia seguinte ao vencimento, com as três chaves ligadas."));
       } catch {
         if (token === accessToken) espelhamentoGeral.textContent = "Não foi possível consultar o agendamento.";
+      }
+    }
+
+    async function mostrarEspelhamentoManual(token) {
+      const administradora = document.querySelector("#espelhar-administradora");
+      const condominio = document.querySelector("#espelhar-condominio");
+      const botao = espelhamentoManual.querySelector("button");
+      const retorno = espelhamentoManual.querySelector("[role=status]");
+      const estados = {
+        alvo_indisponivel: "Este condomínio não está disponível para captação manual.",
+        envio_em_andamento: "Já existe um envio em andamento para este condomínio.",
+        configuracao_pendente: "O disparo pelo GitHub ainda não foi configurado.",
+        envio_nao_confirmado: "O GitHub não confirmou o envio. Verifique as execuções antes de tentar novamente.",
+        github_indisponivel: "O GitHub recusou o disparo. Verifique a configuração do coletor.",
+      };
+      espelhamentoManual.hidden = false;
+      espelhamentoManual.onsubmit = null;
+      administradora.onchange = null;
+      condominio.onchange = null;
+      administradora.replaceChildren(new Option("Carregando…", ""));
+      condominio.replaceChildren(new Option("Selecione a administradora", ""));
+      administradora.disabled = condominio.disabled = botao.disabled = true;
+      retorno.textContent = "";
+
+      try {
+        const alvos = await consultarEspelho(token, "espelhamento_alvos_manuais", {
+          select: "codigo,administradora,condominio,administradora_nome",
+          order: "administradora_nome.asc,condominio.asc,codigo.asc",
+        });
+        if (token !== accessToken) return;
+        const disponiveis = new Map(alvos.map(a => [a.administradora, a.administradora_nome]));
+        administradora.replaceChildren(new Option("Selecione", ""), ...Array.from(disponiveis, ([chave, nome]) => new Option(nome, chave)));
+        administradora.disabled = !disponiveis.size;
+        if (!disponiveis.size) retorno.textContent = "Nenhum condomínio ativo tem coletor vinculado a esta conta.";
+
+        administradora.onchange = () => {
+          const opcoes = alvos.filter(a => a.administradora === administradora.value);
+          const contagem = new Map();
+          for (const { condominio: nome } of opcoes) contagem.set(nome, (contagem.get(nome) ?? 0) + 1);
+          condominio.replaceChildren(new Option(administradora.value ? "Selecione" : "Selecione a administradora", ""),
+            ...opcoes.map(a => new Option(a.condominio + (contagem.get(a.condominio) > 1 ? " (" + a.codigo + ")" : ""), a.codigo)));
+          condominio.disabled = !opcoes.length;
+          botao.disabled = true;
+          retorno.textContent = "";
+        };
+        condominio.onchange = () => {
+          botao.disabled = !condominio.value;
+          retorno.textContent = "";
+        };
+        espelhamentoManual.onsubmit = async evento => {
+          evento.preventDefault();
+          if (botao.disabled || !administradora.value || !condominio.value || token !== accessToken) return;
+          const alvo = { administradora: administradora.value, codigo: condominio.value };
+          administradora.disabled = condominio.disabled = botao.disabled = true;
+          retorno.textContent = "Enviando ao GitHub…";
+          try {
+            const resposta = await fetch(new URL("/rest/v1/rpc/espelhar_agora", authUrl), {
+              method: "POST", signal: AbortSignal.timeout(12000),
+              headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+              body: JSON.stringify(alvo),
+            });
+            if (token !== accessToken) return;
+            if (resposta.status === 401 || resposta.status === 403) {
+              retorno.textContent = "A sessão expirou ou sua conta não tem permissão para disparar a captação.";
+              return;
+            }
+            if (!resposta.ok) throw new Error("Disparo indisponível");
+            const { estado, execucao } = await resposta.json();
+            if (token !== accessToken) return;
+            retorno.textContent = estado === "enviado"
+              ? "Solicitação enviada ao GitHub." + (execucao ? " Execução #" + execucao + "." : "")
+              : estados[estado] ?? estados.envio_nao_confirmado;
+          } catch {
+            if (token === accessToken) retorno.textContent = estados.envio_nao_confirmado;
+          } finally {
+            if (token === accessToken) administradora.disabled = condominio.disabled = botao.disabled = false;
+          }
+        };
+      } catch {
+        if (token === accessToken) retorno.textContent = "Não foi possível consultar os condomínios disponíveis para captação.";
       }
     }
 
@@ -1985,7 +2076,11 @@
           select: "id,nome,administradora,administradora_chave,status,cadastro,espelhamento_automatico,espelhamento_alvos(codigo,administradora),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
         }) : Promise.resolve([]);
         espelhamentoGeral.hidden = !perfil.administrador;
-        if (perfil.administrador) void mostrarEspelhamentoGeral(accessToken);
+        espelhamentoManual.hidden = !perfil.administrador;
+        if (perfil.administrador) {
+          void mostrarEspelhamentoGeral(accessToken);
+          void mostrarEspelhamentoManual(accessToken);
+        }
         if (modulos.has("captacao")) void mostrarSelecaoCaptacao(accessToken, captacoes, administradoras, cadastro.catch(() => []));
         if (modulos.has("cadastro")) void mostrarCadastro(accessToken, cadastro, administradoras);
         if (modulos.has("relatorios")) void mostrarRelatorios(accessToken, captacoes, administradoras, cadastro);
@@ -2033,6 +2128,7 @@
         statusSessao.textContent = "Sessão encerrada nesta página. O servidor não confirmou a saída.";
       } finally {
         accessToken = undefined;
+        espelhamentoManual.hidden = true;
         document.getElementById("keila-atendimentos").replaceChildren();
         document.getElementById("historico-atendimentos").replaceChildren();
         configuracoes.definirAdministrador(false);

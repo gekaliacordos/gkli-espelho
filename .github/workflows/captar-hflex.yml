@@ -19,6 +19,7 @@ permissions:
 
 concurrency:
   group: captar-hflex-rio-negro
+  queue: max
 
 jobs:
   captar:

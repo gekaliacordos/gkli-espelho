@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       condominio:
-        description: Códigos internos opcionais separados por vírgula (exceto no HFlex)
+        description: Códigos internos opcionais separados por vírgula
         type: string
 
 permissions:
@@ -32,6 +32,7 @@ permissions:
 
 concurrency:
   group: captar-administradoras-${{ inputs.administradora || github.event_name }}
+  queue: max
 
 jobs:
   planejar:
@@ -60,7 +61,7 @@ jobs:
       ((github.event_name == 'schedule' && needs.planejar.outputs.hflex != '') ||
       (github.event_name == 'workflow_dispatch' && (inputs.administradora == 'todas' || inputs.administradora == 'hflex')))
     with:
-      codigos: ${{ needs.planejar.outputs.hflex }}
+      codigos: ${{ github.event_name == 'schedule' && needs.planejar.outputs.hflex || (inputs.administradora == 'hflex' && inputs.condominio) || '' }}
     uses: ./.github/workflows/captar-hflex.yml
     secrets:
       AGENTE_HFLEX_USUARIO: ${{ secrets.AGENTE_HFLEX_USUARIO }}
@@ -78,6 +79,7 @@ jobs:
         alvo: ${{ fromJSON(github.event_name == 'schedule' && (needs.planejar.outputs.alvos || '[]') || (inputs.administradora == 'todas' && '[{"portal":"lello"},{"portal":"bbz"},{"portal":"manager"},{"portal":"graiche"},{"portal":"habitacional"},{"portal":"oma"},{"portal":"atipass"},{"portal":"villagua"}]' || format('[{{"portal":"{0}"}}]', inputs.administradora))) }}
     concurrency:
       group: captar-portal-${{ matrix.alvo.portal }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

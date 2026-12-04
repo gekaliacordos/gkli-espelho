@@ -523,6 +523,26 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
   font-size: .9rem;
 }
 
+.espelhamento-manual:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: .5rem .75rem;
+  padding: .85rem;
+  border: 1px solid var(--borda);
+  border-radius: .75rem;
+  background: var(--branco);
+}
+
+.espelhamento-manual label { display: grid; gap: .3rem; min-width: 0; }
+.espelhamento-manual select { width: 100%; min-width: 0; }
+.espelhamento-manual p { grid-column: 1 / -1; margin: 0; }
+.espelhamento-manual p:empty { display: none; }
+
+@media (max-width: 620px) {
+  .espelhamento-manual:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+
 
 .session-header { justify-content: flex-end; }
 #account { flex: 1; min-width: 0; overflow-wrap: anywhere; }
