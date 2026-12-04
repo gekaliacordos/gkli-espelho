@@ -97,20 +97,36 @@ export async function coletarWebwareNuvem(portal, credenciais, visitar) {
     for (const [codigoEsperado, titulo] of alvos) {
       await visitar(codigoEsperado ? portal + '-' + codigoEsperado : 'graiche-jerivas', titulo, async etapa => {
         if (pagina.url() !== lista) await pagina.goto(lista, { waitUntil: 'domcontentloaded' })
-        const nomeCartao = codigoEsperado === 1880 ? /^(?:(?:CONDOM[IÍ]NIO|COND\.?)\s+)?O PARQUE$/i : titulo
-        const cartao = pagina.locator('.card').filter({ has: pagina.locator('.txt-titulo').getByText(nomeCartao, { exact: true }) })
+        const parque = codigoEsperado === 1880
+        const cartoes = pagina.locator('.card')
+        let cartao
+        if (parque) {
+          const indices = await cartoes.evaluateAll((lista, codigo) => lista.flatMap((item, indice) =>
+            [...item.querySelectorAll('[onclick]')].some(elemento =>
+              Number(elemento.getAttribute('onclick')?.match(/AcessarVinculo\(['"](\d+)['"]/)?.[1]) === codigo) ? [indice] : [],
+          ), codigoEsperado)
+          if (indices.length !== 1) {
+            console.info('bbz-1880 vínculo não confirmado na carteira')
+            throw Error('O vínculo de O Parque não foi localizado de forma única.')
+          }
+          cartao = cartoes.nth(indices[0])
+          console.info('bbz-1880 vínculo encontrado na carteira')
+        } else {
+          cartao = cartoes.filter({ has: pagina.locator('.txt-titulo').getByText(titulo, { exact: true }) })
+        }
         await cartao.waitFor()
         const entrar = cartao.getByText('Acessar', { exact: true })
         const codigo = (await entrar.getAttribute('onclick'))?.match(/AcessarVinculo\(['"](\d+)['"]/)?.[1]
         if (codigoEsperado && Number(codigo) !== codigoEsperado) throw Error('Código do vínculo divergente.')
-        const identidades = (codigoEsperado === 1880 ? [titulo, 'COND O PARQUE', 'O PARQUE'] : [titulo]).map(normalizar)
+        const identidade = parque ? '^(?:CONDOMINIO|COND)?OPARQUE(?:TORRECIPO)?$' : '^' + normalizar(titulo) + '$'
         await entrar.click()
-        await pagina.waitForFunction(({ identidades, hosts }) => hosts.includes(location.hostname) &&
-          identidades.includes(document.title.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '')),
-        { identidades, hosts: [...hosts] })
+        await pagina.waitForFunction(({ identidade, hosts }) => hosts.includes(location.hostname) &&
+          new RegExp(identidade).test(document.title.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '')),
+        { identidade, hosts: [...hosts] })
         const origem = new URL(pagina.url()).origin
+        const condominioConfirmado = new RegExp(identidade)
         const identidadeConfirmada = async () =>
-          new URL(pagina.url()).origin === origem && identidades.includes(normalizar(await pagina.title()))
+          new URL(pagina.url()).origin === origem && condominioConfirmado.test(normalizar(await pagina.title()))
         const abrir = async rota => {
           await pagina.goto(origem + rota, { waitUntil: 'domcontentloaded' })
           if (!await identidadeConfirmada()) throw Error('Condomínio do relatório divergente.')
@@ -119,7 +135,7 @@ export async function coletarWebwareNuvem(portal, credenciais, visitar) {
         }
         const cotas = await etapa('cotas', async () => {
           await abrir('/bin/rt/rtPendentes.asp')
-          return lerCotasWebware(pagina, codigoEsperado === 1880 ? 'O PARQUE' : titulo)
+          return lerCotasWebware(pagina, parque ? 'O PARQUE' : titulo)
         })
         const acordos = await etapa('acordos', async () => {
           await abrir('/bin/rt/gAcordo.asp')
