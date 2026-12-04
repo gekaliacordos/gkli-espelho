@@ -3,7 +3,6 @@ import parsePdf from 'pdf-parse/lib/pdf-parse.js'
 import { centavos } from './condopro.mjs'
 
 const origem = 'https://apps.habita.com.br'
-const origensOutlook = new Set(['https://outlook.office.com', 'https://outlook.office365.com', 'https://outlook.cloud.microsoft'])
 export const alvosHabitacional = [
   ['3118', 'MAIS ESTILO & DESIGN MORUMBI', 'Residencial Mais Estilo & Design Morumbi'],
   ['3145', 'METROCASA MORUMBI', 'Residencial Metrocasa Morumbi'],
@@ -114,9 +113,7 @@ function conciliar(cotas, acordos) {
     totalInadimplencia: cotas.cotas.reduce((s, c) => s + c.valores.at(-1), 0) }
 }
 
-const tokensHabita = texto => [...texto.matchAll(
-  /paravoce@habita\.com\.br\b[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})\b/gi,
-)].map(mensagem => mensagem[1])
+const tokenHabita = texto => texto.match(/paravoce@habita\.com\.br[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})/i)?.[1]
 
 export async function coletarHabitacional(credenciais, visitar) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -138,25 +135,12 @@ export async function coletarHabitacional(credenciais, visitar) {
     const nao = caixa.getByRole('button', { name: /^(Não|No)$/ })
     await Promise.race([
       nao.waitFor({ timeout: 15_000 }),
-      caixa.waitForURL(u => origensOutlook.has(u.origin), { timeout: 15_000 }),
+      caixa.waitForURL(u => u.origin === 'https://outlook.office.com', { timeout: 15_000 }),
     ]).catch(() => {})
     if (await nao.isVisible()) await nao.click()
-    etapa = 'redirecionamento ao Outlook'
-    await caixa.waitForURL(u => origensOutlook.has(u.origin), { timeout: 45_000 })
     etapa = 'caixa de entrada'
-    if (!new URL(caixa.url()).pathname.startsWith('/mail/')) {
-      await caixa.goto(new URL('/mail/', caixa.url()).href, { waitUntil: 'domcontentloaded' })
-    }
-    const nomeCaixa = /^(?:Caixa de Entrada|Inbox)(?:\s|$)/i
-    const caixaAberta = caixa.getByRole('treeitem', { name: nomeCaixa })
-      .or(caixa.getByText(/Habita Para Você.*Envio de Token/))
-      .or(caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i)).filter({ visible: true }).first()
-    await caixaAberta.waitFor({ timeout: 45_000 })
-    const lerTokens = async () => {
-      if (!origensOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da caixa de entrada divergente.')
-      return tokensHabita(await caixa.locator('body').innerText())
-    }
-    const anteriores = new Set(await lerTokens())
+    await caixa.getByText(/Habita Para Você.*Envio de Token/).first().waitFor({ timeout: 45_000 })
+    const anterior = tokenHabita(await caixa.locator('body').innerText())
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== origem) throw Error('Origem do portal Habitacional divergente.')
@@ -167,11 +151,11 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'recebimento do código'
     let token
     for (let i = 0; i < 60; i++) {
-      token = (await lerTokens()).find(codigo => !anteriores.has(codigo))
-      if (token) break
+      token = tokenHabita(await caixa.locator('body').innerText())
+      if (token && token !== anterior) break
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
-    if (!token || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
+    if (!token || token === anterior || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
     etapa = 'autenticação no portal'
     await pagina.locator('#token').fill(token)
     await avancar.click()
@@ -203,14 +187,6 @@ export async function coletarHabitacional(credenciais, visitar) {
       })
     }
   } catch (erro) {
-    if (etapa === 'caixa de entrada') {
-      const semCaixa = await caixa.getByText(/mailbox (?:couldn't be found|not found|isn.t available)|caixa de correio .*n.o (?:est. dispon.vel|foi encontrada)/i).first().isVisible()
-      const erroOutlook = await caixa.getByText(/something went wrong|algo deu errado|something didn.t work|ocorreu um erro/i).first().isVisible()
-      const rota = new URL(caixa.url()).pathname
-      const estado = semCaixa ? 'caixa indisponível' : erroOutlook || /\/error(?:\/|$)/i.test(rota) ? 'erro do Outlook'
-        : origensOutlook.has(new URL(caixa.url()).origin) && rota.startsWith('/mail/') ? 'interface da caixa não reconhecida' : 'fora da caixa de entrada'
-      console.info('Outlook da Habitacional:', estado)
-    }
     console.error('Habitacional:', etapa, erro.name === 'TimeoutError' ? 'tempo esgotado' : 'falhou')
     throw erro
   } finally {
