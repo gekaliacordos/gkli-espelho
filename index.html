@@ -810,6 +810,59 @@
         envio_nao_confirmado: "O GitHub não confirmou o envio. Verifique as execuções antes de tentar novamente.",
         github_indisponivel: "O GitHub recusou o disparo. Verifique a configuração do coletor.",
       };
+      const andamento = {
+        na_fila: "Na fila do GitHub",
+        captando: "Captação em andamento",
+        concluido: "Captação concluída",
+        falhou: "Captação falhou no GitHub",
+        cancelado: "Captação cancelada no GitHub",
+      };
+      const execucoes = new Map();
+      let enviando = false;
+
+      function mostrarAndamento() {
+        const execucao = execucoes.get(condominio.value);
+        const mensagem = execucao?.mensagem ?? "";
+        if (retorno.textContent !== mensagem) retorno.textContent = mensagem;
+        retorno.toggleAttribute("data-ocupado", Boolean(execucao?.ativa));
+        botao.disabled = enviando || !condominio.value || Boolean(execucao?.ativa);
+      }
+
+      function chamarEspelhamento(rota, argumentos) {
+        return fetch(new URL("/rest/v1/rpc/" + rota, authUrl), {
+          method: "POST", signal: AbortSignal.timeout(12000),
+          headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify(argumentos),
+        });
+      }
+
+      async function acompanhar(codigo, registro) {
+        if (token !== accessToken || execucoes.get(codigo) !== registro) return;
+        try {
+          const resposta = await chamarEspelhamento("consultar_espelhamento_manual", { execucao: registro.id });
+          if (!resposta.ok) throw new Error("Status indisponível");
+          const { estado } = await resposta.json();
+          if (token !== accessToken) return;
+          if (estado === "execucao_indisponivel") {
+            registro.ativa = false;
+            registro.mensagem = "Status indisponível no GitHub · #" + registro.id;
+          } else {
+            if (!Object.hasOwn(andamento, estado)) throw new Error("Status indisponível");
+            registro.falhas = 0;
+            registro.ativa = estado === "na_fila" || estado === "captando";
+            registro.mensagem = andamento[estado] + (estado === "falhou" ? " · #" + registro.id : "");
+          }
+        } catch {
+          if (token !== accessToken) return;
+          if (++registro.falhas >= 3) {
+            registro.ativa = false;
+            registro.mensagem = "Status indisponível no GitHub · #" + registro.id;
+          }
+        }
+        if (condominio.value === codigo) mostrarAndamento();
+        if (registro.ativa) setTimeout(() => void acompanhar(codigo, registro), 25000);
+      }
+
       espelhamentoManual.hidden = false;
       espelhamentoManual.onsubmit = null;
       administradora.onchange = null;
@@ -818,6 +871,7 @@
       condominio.replaceChildren(new Option("Selecione a administradora", ""));
       administradora.disabled = condominio.disabled = botao.disabled = true;
       retorno.textContent = "";
+      retorno.removeAttribute("data-ocupado");
 
       try {
         const alvos = await consultarEspelho(token, "espelhamento_alvos_manuais", {
@@ -837,40 +891,42 @@
           condominio.replaceChildren(new Option(administradora.value ? "Selecione" : "Selecione a administradora", ""),
             ...opcoes.map(a => new Option(a.condominio + (contagem.get(a.condominio) > 1 ? " (" + a.codigo + ")" : ""), a.codigo)));
           condominio.disabled = !opcoes.length;
-          botao.disabled = true;
-          retorno.textContent = "";
+          mostrarAndamento();
         };
-        condominio.onchange = () => {
-          botao.disabled = !condominio.value;
-          retorno.textContent = "";
-        };
+        condominio.onchange = mostrarAndamento;
         espelhamentoManual.onsubmit = async evento => {
           evento.preventDefault();
           if (botao.disabled || !administradora.value || !condominio.value || token !== accessToken) return;
           const alvo = { administradora: administradora.value, codigo: condominio.value };
-          administradora.disabled = condominio.disabled = botao.disabled = true;
-          retorno.textContent = "Enviando ao GitHub…";
+          const registro = { id: null, ativa: true, falhas: 0, mensagem: "Enviando ao GitHub…" };
+          execucoes.set(alvo.codigo, registro);
+          enviando = true;
+          administradora.disabled = condominio.disabled = true;
+          mostrarAndamento();
           try {
-            const resposta = await fetch(new URL("/rest/v1/rpc/espelhar_agora", authUrl), {
-              method: "POST", signal: AbortSignal.timeout(12000),
-              headers: { apikey: apiKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
-              body: JSON.stringify(alvo),
-            });
+            const resposta = await chamarEspelhamento("espelhar_agora", alvo);
             if (token !== accessToken) return;
             if (resposta.status === 401 || resposta.status === 403) {
-              retorno.textContent = "A sessão expirou ou sua conta não tem permissão para disparar a captação.";
+              registro.mensagem = "A sessão expirou ou sua conta não tem permissão para disparar a captação.";
               return;
             }
             if (!resposta.ok) throw new Error("Disparo indisponível");
             const { estado, execucao } = await resposta.json();
             if (token !== accessToken) return;
-            retorno.textContent = estado === "enviado"
-              ? "Solicitação enviada ao GitHub." + (execucao ? " Execução #" + execucao + "." : "")
+            if (estado === "enviado" && /^[0-9]{1,20}$/.test(execucao ?? "")) registro.id = String(execucao);
+            registro.mensagem = estado === "enviado"
+              ? (registro.id ? andamento.na_fila : "Solicitação enviada ao GitHub.")
               : estados[estado] ?? estados.envio_nao_confirmado;
           } catch {
-            if (token === accessToken) retorno.textContent = estados.envio_nao_confirmado;
+            registro.mensagem = estados.envio_nao_confirmado;
           } finally {
-            if (token === accessToken) administradora.disabled = condominio.disabled = botao.disabled = false;
+            if (token === accessToken) {
+              enviando = false;
+              registro.ativa = Boolean(registro.id);
+              administradora.disabled = condominio.disabled = false;
+              mostrarAndamento();
+              if (registro.ativa) void acompanhar(alvo.codigo, registro);
+            }
           }
         };
       } catch {
