@@ -3,6 +3,12 @@ import parsePdf from 'pdf-parse/lib/pdf-parse.js'
 import { centavos } from './condopro.mjs'
 
 const origem = 'https://apps.habita.com.br'
+const servidoresOutlook = new Set([
+  'https://outlook.office.com',
+  'https://outlook.office365.com',
+  'https://outlook.cloud.microsoft',
+])
+const origemMicrosoft = 'https://login.microsoftonline.com'
 export const alvosHabitacional = [
   ['3118', 'MAIS ESTILO & DESIGN MORUMBI', 'Residencial Mais Estilo & Design Morumbi'],
   ['3145', 'METROCASA MORUMBI', 'Residencial Metrocasa Morumbi'],
@@ -115,14 +121,54 @@ function conciliar(cotas, acordos) {
 
 const tokenHabita = texto => texto.match(/paravoce@habita\.com\.br[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})/i)?.[1]
 
+async function diagnosticarOutlook(caixa, falhas) {
+  const url = new URL(caixa.url())
+  const pagina = await caixa.evaluate(() => {
+    const texto = document.body?.innerText ?? ''
+    const titulos = [document.title, ...[...document.querySelectorAll('h1,h2,[role=alert]')].map(e => e.innerText)].join('\n')
+    return {
+      caracteres: texto.length,
+      elementos: [...document.querySelectorAll('[role=treeitem], [role=tree], [role=listbox], [role=main], [role=search]')].length,
+      caixa: /caixa de entrada|\binbox\b/i.test(texto),
+      pastas: /\bfolders\b|\bpastas\b|favoritos|favorites/i.test(texto),
+      avisoErro: /something went wrong|something didn.t work|error|ocorreu um erro|algo deu errado|n.o foi poss.vel/i.test(titulos),
+      idioma: /choose (?:your )?language|escolha (?:seu|o) idioma|time zone|fuso hor.rio/i.test(texto),
+      cookies: /enable (?:third.party )?cookies|cookies are disabled|habilit[ae] .*cookies/i.test(texto),
+      carregando: /loading|carregando/i.test(texto),
+      bloqueio: /access (?:is )?(?:blocked|denied)|n.o tem acesso|acesso (?:bloqueado|negado)|sign-in blocked|not authorized/i.test(texto),
+      verificacao: /verify your identity|approve (?:a|the|sign.in) request|aprovar .*solicita..o|authenticator|verifica..o de identidade/i.test(texto),
+      mailbox: /mailbox.*(?:unavailable|not found|isn.t|disabled)|caixa de correio.*(?:indispon.vel|n.o foi encontrada)/i.test(texto),
+      selecaoConta: /(?:pick|choose|select) an account|escolha uma conta/i.test(texto),
+      login: Boolean(document.querySelector('input[type=password], input[name=loginfmt]')),
+    }
+  }).catch(() => ({}))
+  console.info('Diagnóstico Outlook Habitacional:', JSON.stringify({
+    origem: servidoresOutlook.has(url.origin) ? url.hostname : url.origin === origemMicrosoft ? 'Microsoft Entra' : 'outra',
+    rota: /\/inbox(?:\/|$)/i.test(url.pathname) ? 'inbox'
+      : url.pathname.startsWith('/mail') ? 'mail' : url.pathname.startsWith('/owa') ? 'owa' : 'outra',
+    ...pagina,
+    falhas: [...falhas].sort(),
+  }))
+}
+
 export async function coletarHabitacional(credenciais, visitar) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   const caixa = await browser.newPage(), pagina = await browser.newPage()
+  const falhasOutlook = new Set()
+  caixa.on('response', resposta => {
+    const url = new URL(resposta.url())
+    if (servidoresOutlook.has(url.origin) && resposta.status() >= 400) {
+      falhasOutlook.add(resposta.status() + ' ' + resposta.request().resourceType())
+    }
+  })
+  caixa.on('requestfailed', pedido => {
+    if (servidoresOutlook.has(new URL(pedido.url()).origin)) falhasOutlook.add('falha de rede ' + pedido.resourceType())
+  })
   let etapa = 'abertura do Outlook'
   try {
     await caixa.goto('https://outlook.office.com/mail/', { waitUntil: 'domcontentloaded' })
-    const microsoft = () => new URL(caixa.url()).origin === 'https://login.microsoftonline.com'
-    if (!microsoft()) await caixa.waitForURL(u => u.origin === 'https://login.microsoftonline.com', { timeout: 25_000 })
+    const microsoft = () => new URL(caixa.url()).origin === origemMicrosoft
+    if (!microsoft()) await caixa.waitForURL(u => u.origin === origemMicrosoft, { timeout: 25_000 })
     etapa = 'login do Outlook'
     if (!microsoft()) throw Error('Origem do login da caixa divergente.')
     await caixa.locator('input[type=email]').fill(credenciais.usuario)
@@ -135,11 +181,16 @@ export async function coletarHabitacional(credenciais, visitar) {
     const nao = caixa.getByRole('button', { name: /^(Não|No)$/ })
     await Promise.race([
       nao.waitFor({ timeout: 15_000 }),
-      caixa.waitForURL(u => u.origin === 'https://outlook.office.com', { timeout: 15_000 }),
+      caixa.waitForURL(u => servidoresOutlook.has(u.origin), { timeout: 15_000 }),
     ]).catch(() => {})
-    if (await nao.isVisible()) await nao.click()
+    if (microsoft() && await nao.isVisible()) await nao.click()
+    etapa = 'redirecionamento ao Outlook'
+    await caixa.waitForURL(u => servidoresOutlook.has(u.origin), { timeout: 30_000 })
     etapa = 'caixa de entrada'
-    await caixa.getByText(/Habita Para Você.*Envio de Token/).first().waitFor({ timeout: 45_000 })
+    await caixa.getByRole('treeitem', { name: /^(?:Caixa de Entrada|Inbox)(?:\s|$)/i })
+      .or(caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i))
+      .or(caixa.getByText(/Habita Para Você.*Envio de Token/))
+      .filter({ visible: true }).first().waitFor({ timeout: 40_000 })
     const anterior = tokenHabita(await caixa.locator('body').innerText())
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
@@ -187,6 +238,7 @@ export async function coletarHabitacional(credenciais, visitar) {
       })
     }
   } catch (erro) {
+    if (etapa !== 'relatórios por condomínio') await diagnosticarOutlook(caixa, falhasOutlook)
     console.error('Habitacional:', etapa, erro.name === 'TimeoutError' ? 'tempo esgotado' : 'falhou')
     throw erro
   } finally {
