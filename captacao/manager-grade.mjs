@@ -24,12 +24,20 @@ export function interpretarTabela(linhas, { vazioConfirmado = false } = {}) {
   for (const linha of linhas.slice(cabecalho + 1)) {
     const c = expandirLinha(linha)
     if (c.every((v) => !v)) continue
-    if (normalizar(c[0]).includes('total geral')) {
+    const rotulo = normalizar(c[0])
+    if (rotulo.includes('total geral')) {
       totalGeral = { valor_centavos: centavos(c[7], 0), recebido_centavos: centavos(c[9], 0), saldo_centavos: centavos(c[10], 0) }
       continue
     }
-    if (normalizar(c[0]).includes('total')) {
-      if (!atual) throw new Error('Subtotal sem acordo correspondente.')
+    if (rotulo.includes('total')) {
+      if (!atual) {
+        // O Atentum pode exibir um subtotal avulso sem parcelas após um acordo.
+        const avulsoZerado = acordos.length > 0 && /^(?:\(=\)\s*)?total$/.test(rotulo)
+          && c.length === 12 && linha[0].colspan === 7 && !c[8] && !c[11]
+          && centavos(c[7]) === 0 && centavos(c[9], 0) === 0 && centavos(c[10]) === 0
+        if (avulsoZerado) continue
+        throw new Error('Subtotal sem acordo correspondente.')
+      }
       atual.total = { valor_centavos: centavos(c[7], 0), recebido_centavos: centavos(c[9], 0), saldo_centavos: centavos(c[10], 0), percentual_quitado: c[11] || null }
       atual = null
       continue
