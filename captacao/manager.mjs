@@ -3,60 +3,12 @@ import { chromium } from 'playwright'
 import { dataIso } from './condopro.mjs'
 import { filtrarWebware, lerCotasWebware } from './webware-nuvem.mjs'
 
-import { centavos, expandirLinha, interpretarTabela } from './manager-grade.mjs'
+import { interpretarTabela } from './manager-grade.mjs'
 
 const portal = 'https://www.manageradm.com.br/atentum/'
 const origem = 'https://atentum-s9.webware.com.br'
 export const alvosManager = JSON.parse(await readFile(new URL('./alvos-manager.json', import.meta.url)))
 const codigo = texto => String(texto).replace(/^0+(?=\d)/, '')
-
-function diagnosticarGrade(leitura, totalPaginas, paginaAtual) {
-  const linhas = leitura.linhas.map(expandirLinha)
-  const normalizar = texto => (texto ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-  const categoria = linha => {
-    const nome = normalizar(linha[0])
-    if (nome === 'bloco' && normalizar(linha[2]) === 'processo') return 'cabeçalho'
-    if (!linha.some(Boolean)) return 'vazia'
-    if (nome.includes('total')) {
-      if (/^(?:\(=\)\s*)?total$/.test(nome)) return 'total simples'
-      const termos = (nome.match(/\b(?:sub|geral|unidade|bloco|processo|acordo|condominio|pagina|parcial|grupo|honorarios|resumo|saldo|periodo|parcelas|recebido|selecao|filtro|pendente|exibido|consolidado|recebimento|cancelado|registro|registros|negociado|relatorio|empreendimento|cliente|subcondominio|contrato|principal|quitado|cotas)\b/g) ?? [])
-      return termos.length ? 'total ' + [...new Set(termos)].join(' ') : 'total outro'
-    }
-    return linha[2] ? 'processo' : 'parcela ou separador'
-  }
-  const tipos = linhas.map(categoria)
-  let aberto = false, orfao = -1, anterior = -1, fechados = 0
-  for (const [i, tipo] of tipos.entries()) {
-    if (tipo === 'processo') aberto = true
-    if (!tipo.startsWith('total') || normalizar(linhas[i][0]).includes('total geral')) continue
-    if (!aberto) { orfao = i; break }
-    aberto = false
-    anterior = i
-    fechados++
-  }
-  const moeda = celula => {
-    try { return centavos(celula, 0) } catch { return null }
-  }
-  const quantidadeCols = [7, 9, 10]
-  const subtotais = linhas.slice(0, Math.max(orfao, 0)).filter((_, i) => tipos[i].startsWith('total') && !normalizar(linhas[i][0]).includes('total geral'))
-  const deAte = orfao < 0 ? [0, 8] : [Math.max(0, orfao - 5), orfao + 6]
-  const vizinhos = linhas.slice(...deAte).map((linha, j) => {
-    const i = deAte[0] + j
-    const mascara = celula => !celula ? '-' : /^\d{2}\/\d{2}\/\d{4}$/.test(celula) ? 'd'
-      : /^\d+$/.test(celula) ? 'n' : /^-?(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(celula) ? (moeda(celula) === 0 ? 'z' : 'm') : 't'
-    return [i, tipos[i], linha.map(mascara).join(''), leitura.linhas[i].map(c => c.colspan)]
-  })
-  console.info('Estrutura da grade do Palácio:', JSON.stringify({
-    totalPaginas, paginaAtual, vazio: leitura.vazio, linhas: linhas.length, fechados, orfao,
-    tipos: Object.fromEntries([...new Set(tipos)].map(tipo => [tipo, tipos.filter(t => t === tipo).length])),
-    vizinhos,
-    igualUltimo: orfao >= 0 && anterior >= 0 && quantidadeCols.every(col => moeda(linhas[orfao][col]) === moeda(linhas[anterior][col])),
-    igualAcumulado: orfao >= 0 && subtotais.length > 0 && quantidadeCols.every(col =>
-      moeda(linhas[orfao][col]) === subtotais.reduce((soma, linha) => soma + moeda(linha[col]), 0)),
-    igualGeral: orfao >= 0 && linhas.some((linha, i) => tipos[i] === 'total geral' &&
-      quantidadeCols.every(col => moeda(linha[col]) === moeda(linhas[orfao][col]))),
-  }))
-}
 
 async function encontrarFrame(pagina, condicao) {
   const prazo = Date.now() + 45_000
@@ -89,7 +41,7 @@ export async function coletarManager(credenciais, visitar) {
           if (!await f.locator('select[name=Conteudo]').isVisible()) return false
           return codigo((await f.locator('body').innerText()).match(/Ocorrências\s*\|\s*Usuários\s*\|\s*(\d+)\s*-/i)?.[1]) === alvo.codigo
         })
-        const cotas = alvo.codigo === '2283' ? undefined : await etapa('cotas', async () => {
+        const cotas = await etapa('cotas', async () => {
           const frame = pagina.frame({ name: 'conteudo' })
           await frame.goto(origem + '/bin/rt/rtPendentes.asp?u=', { waitUntil: 'domcontentloaded' })
           await filtrarWebware(frame)
@@ -134,7 +86,6 @@ export async function coletarManager(credenciais, visitar) {
               throw Error('Recorte da grade não confirmado.')
             }
             if (!leitura.linhas) continue
-            if (alvo.codigo === '2283') diagnosticarGrade(leitura, numeros.length, numeros.indexOf(numero) + 1)
             let resultados
             try {
               resultados = interpretarTabela(leitura.linhas, { vazioConfirmado: leitura.vazio }).acordos
