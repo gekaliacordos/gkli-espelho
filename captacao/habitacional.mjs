@@ -122,9 +122,8 @@ function conciliar(cotas, acordos) {
 const assuntoHabita = /\bEnvio de Token\b/i
 const remetenteHabita = 'paravoce@habita.com.br'
 const nomeCaixaOutlook = /^(?:Caixa de Entrada|Entrada|Inbox)(?:\s|$)/i
-const tokensHabita = texto => [...texto.matchAll(
-  /\bparavoce@habita\.com\.br\b[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})\b/gi,
-)].map(mensagem => mensagem[1])
+const trechoToken = /concluir o login:\s*\d{4,8}\b/i
+const origemDoPortal = url => url.origin === origem && /\/CondominioLista\/?$/i.test(url.pathname)
 
 async function abrirCaixaOutlook(caixa) {
   const url = new URL(caixa.url())
@@ -152,9 +151,39 @@ async function listarMensagensHabita(caixa, busca) {
   const semResultados = caixa.getByText(/^(?:Nenhum resultado|Não (?:encontramos|foram encontrados) resultados|No results|We couldn.t find anything)/i)
   await linhas.or(semResultados).filter({ visible: true }).first().waitFor({ timeout: 12_000 }).catch(() => {})
   const chaves = await linhas.evaluateAll(itens => itens.map(item => [
-    item.getAttribute('data-convid'), item.getAttribute('aria-label'), item.innerText,
-  ].join('\n').trim()))
+    item.getAttribute('data-convid'),
+    item.querySelector('time')?.getAttribute('datetime'),
+    item.innerText.replace(/\s+/g, ' ').trim(),
+  ].filter(Boolean).join('\n')))
   return { linhas, chaves }
+}
+
+async function lerCodigoDaMensagem(caixa, linha) {
+  await linha.click()
+  const conteudo = caixa.getByText(trechoToken).filter({ visible: true })
+  for (let tentativa = 0; tentativa < 8; tentativa++) {
+    if (!servidoresOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da mensagem divergente.')
+    const codigos = await conteudo.evaluateAll(elementos => elementos
+      .filter(elemento => !elemento.closest('[role=option], [role=listitem], [role=row], [data-convid]'))
+      .map(elemento => elemento.innerText.match(/concluir o login:\s*(\d{4,8})\b/i)?.[1])
+      .filter(Boolean))
+    const unicos = new Set(codigos)
+    if (unicos.size === 1) return codigos[0]
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+}
+
+async function diagnosticarLoginHabitacional(pagina) {
+  const ui = await pagina.evaluate(() => {
+    const texto = document.body?.innerText ?? ''
+    return {
+      lista: /\/CondominioLista\/?$/i.test(location.pathname),
+      campoCodigo: !!document.getElementById('token')?.getClientRects().length,
+      codigoRecusado: /(?:token|c.digo).{0,50}(?:inv.lid|incorret|expirad)|(inv.lid|incorret|expirad).{0,50}(?:token|c.digo)/i.test(texto),
+      erro: /ocorreu um erro|n.o foi poss.vel|acesso negado/i.test(texto),
+    }
+  }).catch(() => ({}))
+  console.info('Diagnóstico do login Habitacional:', JSON.stringify(ui))
 }
 
 async function diagnosticarOutlook(caixa, falhas) {
@@ -228,8 +257,10 @@ export async function coletarHabitacional(credenciais, visitar) {
     await caixa.waitForURL(u => servidoresOutlook.has(u.origin), { timeout: 30_000 })
     etapa = 'caixa de entrada'
     const busca = await abrirCaixaOutlook(caixa)
-    const anteriores = new Set((await listarMensagensHabita(caixa, busca)).chaves)
-    const tokensAntigos = new Set(tokensHabita(await caixa.locator('body').innerText()))
+    const mensagensAnteriores = await listarMensagensHabita(caixa, busca)
+    const anteriores = new Set(mensagensAnteriores.chaves)
+    const codigoAnterior = mensagensAnteriores.chaves.length
+      ? await lerCodigoDaMensagem(caixa, mensagensAnteriores.linhas.first()) : undefined
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== origem) throw Error('Origem do portal Habitacional divergente.')
@@ -243,11 +274,11 @@ export async function coletarHabitacional(credenciais, visitar) {
       const { linhas, chaves } = await listarMensagensHabita(caixa, busca)
       const nova = chaves.findIndex(chave => chave && !anteriores.has(chave))
       if (nova >= 0) {
-        await linhas.nth(nova).click()
-        await caixa.getByText(/concluir o login/i).filter({ visible: true }).first().waitFor({ timeout: 5_000 }).catch(() => {})
-        if (!servidoresOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da mensagem divergente.')
-        token = tokensHabita(await caixa.locator('body').innerText()).find(codigo => !tokensAntigos.has(codigo))
-        if (token) break
+        const codigo = await lerCodigoDaMensagem(caixa, linhas.nth(nova))
+        if (codigo && codigo !== codigoAnterior) {
+          token = codigo
+          break
+        }
       }
       await new Promise(resolve => setTimeout(resolve, 5000))
     }
@@ -255,11 +286,11 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'autenticação no portal'
     await pagina.locator('#token').fill(token)
     await avancar.click()
-    await pagina.waitForURL(u => u.origin === origem && u.pathname.endsWith('/CondominioLista'))
+    await pagina.waitForURL(origemDoPortal)
     etapa = 'relatórios por condomínio'
     for (const alvo of alvosHabitacional) {
       await visitar('habitacional-' + alvo[0], alvo[2], async etapa => {
-        if (!pagina.url().endsWith('/CondominioLista')) await pagina.goto(origem + '/parceiro/Home/CondominioLista', { waitUntil: 'domcontentloaded' })
+        if (!origemDoPortal(new URL(pagina.url()))) await pagina.goto(origem + '/parceiro/Home/CondominioLista', { waitUntil: 'domcontentloaded' })
         await pagina.getByText(alvo[1] + ' - Advogado', { exact: false }).click()
         await avancar.click()
         await pagina.getByText(alvo[1], { exact: true }).first().waitFor()
@@ -283,6 +314,7 @@ export async function coletarHabitacional(credenciais, visitar) {
       })
     }
   } catch (erro) {
+    if (etapa === 'autenticação no portal') await diagnosticarLoginHabitacional(pagina)
     if (etapa !== 'relatórios por condomínio') await diagnosticarOutlook(caixa, falhasOutlook)
     console.error('Habitacional:', etapa, erro.name === 'TimeoutError' ? 'tempo esgotado' : 'falhou')
     throw erro
