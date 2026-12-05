@@ -13,6 +13,50 @@ const alvos = new Map([
   ['hflex-5987', { codigoPortal: '5987', nomePortal: 'SUBCONDOMINIO EDIFICIO OFFICE TAMBORE', nome: 'Office Tamboré', bloco: 'OFFICE' }],
 ])
 const codigo = process.argv[2] ?? 'hflex'
+if (codigo === 'hflex-5987') {
+  const origem = 'https://sys.livefacilities.com.br'
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const pagina = await browser.newPage()
+  pagina.setDefaultTimeout(22_000)
+  let etapa = 'login'
+  try {
+    await pagina.goto(origem + '/Index.aspx', { waitUntil: 'domcontentloaded' })
+    if (new URL(pagina.url()).origin !== origem) throw Error('Origem do login divergente.')
+    await pagina.getByPlaceholder('login', { exact: true }).fill(process.env.ESPELHO_PORTAL_USUARIO ?? '')
+    await pagina.getByPlaceholder('senha', { exact: true }).fill(process.env.ESPELHO_PORTAL_SENHA ?? '')
+    await pagina.getByRole('button', { name: /^Entrar$/i }).click()
+    const perfil = pagina.getByRole('combobox').filter({ has: pagina.locator('option', { hasText: 'ADVOGADO EXTERNO' }) })
+    await perfil.selectOption({ label: 'ADVOGADO EXTERNO' })
+    await pagina.getByRole('button', { name: /^Acessar$/i }).click()
+    await pagina.waitForURL(u => u.origin === origem && u.pathname.startsWith('/Operacional/'))
+    etapa = 'consulta do vínculo'
+    await pagina.goto(origem + '/Operacional/Empreendimento/Emp_BoletoAcordolista.aspx?menu=MKvPqNDN3JSoAv4X/J1moA==',
+      { waitUntil: 'domcontentloaded' })
+    if (new URL(pagina.url()).origin !== origem) throw Error('Origem da consulta divergente.')
+    const filtro = pagina.locator('#tbNmEmpreendimento')
+    await filtro.fill('0368')
+    await filtro.press('Enter')
+    await pagina.waitForFunction(() => /^\s*0*368\s*-/.test(document.querySelector('#ddEmpreendimento')?.selectedOptions[0]?.text ?? ''),
+      undefined, { timeout: 12_000 }).catch(() => {})
+    const vínculo = await pagina.locator('#ddEmpreendimento').evaluate(dropdown => {
+      const alvo = titulo => /^\s*0*368\s*-/.test(titulo ?? '')
+      const torre = titulo => /OPARQUETORRE(?:DO)?CIPO/.test(String(titulo ?? '').normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
+      return {
+        codigoNaCarteira: [...dropdown.options].some(e => alvo(e.text)),
+        torreNaCarteira: [...dropdown.options].some(e => alvo(e.text) && torre(e.text)),
+        torreSelecionada: alvo(dropdown.selectedOptions[0]?.text) && torre(dropdown.selectedOptions[0]?.text),
+      }
+    })
+    console.info('Parque HFlex - vínculo:', JSON.stringify(vínculo))
+  } catch {
+    console.info('Parque HFlex - consulta interrompida na etapa de ' + etapa)
+  } finally {
+    await browser.close()
+  }
+  process.exit(0)
+}
 const alvo = alvos.get(codigo)
 if (!alvo) throw Error('Empreendimento HFlex desconhecido.')
 
