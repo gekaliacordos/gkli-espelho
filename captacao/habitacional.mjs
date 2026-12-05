@@ -119,7 +119,43 @@ function conciliar(cotas, acordos) {
     totalInadimplencia: cotas.cotas.reduce((s, c) => s + c.valores.at(-1), 0) }
 }
 
-const tokenHabita = texto => texto.match(/paravoce@habita\.com\.br[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})/i)?.[1]
+const assuntoHabita = /\bEnvio de Token\b/i
+const remetenteHabita = 'paravoce@habita.com.br'
+const nomeCaixaOutlook = /^(?:Caixa de Entrada|Entrada|Inbox)(?:\s|$)/i
+const tokensHabita = texto => [...texto.matchAll(
+  /\bparavoce@habita\.com\.br\b[\s\S]{0,1200}?concluir o login:\s*(\d{4,8})\b/gi,
+)].map(mensagem => mensagem[1])
+
+async function abrirCaixaOutlook(caixa) {
+  const url = new URL(caixa.url())
+  if (!servidoresOutlook.has(url.origin)) throw Error('Origem da caixa de entrada divergente.')
+  await caixa.goto(new URL('/mail/0/inbox/', url).href, { waitUntil: 'domcontentloaded' })
+  const busca = caixa.getByRole('searchbox')
+    .or(caixa.getByPlaceholder(/Pesquisar|Pesquisa|Search/i))
+    .or(caixa.locator('input#searchBoxId, [role=search] input')).filter({ visible: true }).first()
+  await caixa.getByRole('treeitem', { name: nomeCaixaOutlook })
+    .or(caixa.getByRole('heading', { name: nomeCaixaOutlook }))
+    .or(caixa.getByText(assuntoHabita))
+    .or(busca).filter({ visible: true }).first().waitFor({ timeout: 45_000 })
+  if (!servidoresOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da caixa de entrada divergente.')
+  return busca
+}
+
+async function listarMensagensHabita(caixa, busca) {
+  if (!servidoresOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da caixa de entrada divergente.')
+  if (await busca.isVisible()) {
+    await busca.fill('from:' + remetenteHabita + ' subject:"Envio de Token"')
+    await busca.press('Enter')
+  }
+  const linhas = caixa.locator('[role=option], [role=listitem], [role=row], [data-convid]')
+    .filter({ hasText: assuntoHabita }).filter({ visible: true })
+  const semResultados = caixa.getByText(/^(?:Nenhum resultado|Não (?:encontramos|foram encontrados) resultados|No results|We couldn.t find anything)/i)
+  await linhas.or(semResultados).filter({ visible: true }).first().waitFor({ timeout: 12_000 }).catch(() => {})
+  const chaves = await linhas.evaluateAll(itens => itens.map(item => [
+    item.getAttribute('data-convid'), item.getAttribute('aria-label'), item.innerText,
+  ].join('\n').trim()))
+  return { linhas, chaves }
+}
 
 async function diagnosticarOutlook(caixa, falhas) {
   const url = new URL(caixa.url())
@@ -130,6 +166,10 @@ async function diagnosticarOutlook(caixa, falhas) {
       caracteres: texto.length,
       elementos: [...document.querySelectorAll('[role=treeitem], [role=tree], [role=listbox], [role=main], [role=search]')].length,
       caixa: /caixa de entrada|\binbox\b/i.test(texto),
+      assunto: /envio de token/i.test(texto),
+      resultadoBusca: /(search results|resultados da pesquisa|nenhum resultado|no results)/i.test(texto),
+      campoBusca: [...document.querySelectorAll('input')].some(i =>
+        /search|pesquis/i.test([i.placeholder, i.id, i.getAttribute('aria-label')].join(' '))),
       pastas: /\bfolders\b|\bpastas\b|favoritos|favorites/i.test(texto),
       avisoErro: /something went wrong|something didn.t work|error|ocorreu um erro|algo deu errado|n.o foi poss.vel/i.test(titulos),
       idioma: /choose (?:your )?language|escolha (?:seu|o) idioma|time zone|fuso hor.rio/i.test(texto),
@@ -187,11 +227,9 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'redirecionamento ao Outlook'
     await caixa.waitForURL(u => servidoresOutlook.has(u.origin), { timeout: 30_000 })
     etapa = 'caixa de entrada'
-    await caixa.getByRole('treeitem', { name: /^(?:Caixa de Entrada|Inbox)(?:\s|$)/i })
-      .or(caixa.getByText(/^(?:Caixa de Entrada|Inbox)$/i))
-      .or(caixa.getByText(/Habita Para Você.*Envio de Token/))
-      .filter({ visible: true }).first().waitFor({ timeout: 40_000 })
-    const anterior = tokenHabita(await caixa.locator('body').innerText())
+    const busca = await abrirCaixaOutlook(caixa)
+    const anteriores = new Set((await listarMensagensHabita(caixa, busca)).chaves)
+    const tokensAntigos = new Set(tokensHabita(await caixa.locator('body').innerText()))
     etapa = 'solicitação do código'
     await pagina.goto(origem + '/parceiro/Login', { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== origem) throw Error('Origem do portal Habitacional divergente.')
@@ -201,12 +239,19 @@ export async function coletarHabitacional(credenciais, visitar) {
     await pagina.locator('#token').waitFor()
     etapa = 'recebimento do código'
     let token
-    for (let i = 0; i < 60; i++) {
-      token = tokenHabita(await caixa.locator('body').innerText())
-      if (token && token !== anterior) break
-      await new Promise(resolve => setTimeout(resolve, 2000))
+    for (let i = 0; i < 12; i++) {
+      const { linhas, chaves } = await listarMensagensHabita(caixa, busca)
+      const nova = chaves.findIndex(chave => chave && !anteriores.has(chave))
+      if (nova >= 0) {
+        await linhas.nth(nova).click()
+        await caixa.getByText(/concluir o login/i).filter({ visible: true }).first().waitFor({ timeout: 5_000 }).catch(() => {})
+        if (!servidoresOutlook.has(new URL(caixa.url()).origin)) throw Error('Origem da mensagem divergente.')
+        token = tokensHabita(await caixa.locator('body').innerText()).find(codigo => !tokensAntigos.has(codigo))
+        if (token) break
+      }
+      await new Promise(resolve => setTimeout(resolve, 5000))
     }
-    if (!token || token === anterior || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
+    if (!token || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
     etapa = 'autenticação no portal'
     await pagina.locator('#token').fill(token)
     await avancar.click()
