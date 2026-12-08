@@ -1,0 +1,34 @@
+name: Captação pontual Alive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/captar-alive-2026-12-08.yml']
+permissions:
+  contents: read
+jobs:
+  captar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome
+      - name: Captar apenas Alive Home Club Belém
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('captacao/habitacional.mjs')
+          s=p.read_text()
+          a=s.index('export const alvosHabitacional = [')
+          b=s.index('\n]',a)+2
+          s=s[:a]+"export const alvosHabitacional = [['3246', 'ALIVE HOME CLUB BELEM', 'Alive Home Club Belém']]"+s[b:]
+          s=s.replace("const unidade = (bloco, numero) => bloco === '0' ? numero : bloco + ' / ' + numero","const unidade = (bloco, numero) => bloco + '/' + numero.padStart(6, '0')")
+          p.write_text(s)
+          PY
+          node captacao/executar-nuvem.mjs habitacional habitacional-3246
+        env:
+          ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
+          ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
