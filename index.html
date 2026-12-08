@@ -244,6 +244,7 @@
   </main>
   <script type="module">
     import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, cotasVinculadasPorSituacao, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
+    import { logoGenske, mosaicoGenske } from "./ranking-identidade-genske.mjs";
     import { acordoEmAndamento, calcularRanking, ehAcordoJudicial, lerReguaRanking } from "./ranking.mjs";
     import { montarMensageria, configurarMensageria } from "./mensageria.mjs";
     import { configurarAdministracao, modulosEspelho } from "./configuracoes.mjs";
@@ -1994,10 +1995,11 @@
       return bloco;
     }
 
-    function exibirRanking(destino, captura, regua, administradora) {
+    function exibirRanking(destino, captura, regua, administradora, usarIdentidadeGenske) {
       const ranking = calcularRanking(captura, regua);
       const documento = document.createElement("article");
       documento.className = "ranking-document";
+      documento.classList.toggle("ranking-genske", usarIdentidadeGenske);
       function texto(elemento, tag, conteudo, classe) {
         const item = document.createElement(tag);
         if (classe) item.className = classe;
@@ -2008,8 +2010,8 @@
       const capa = document.createElement("header");
       capa.className = "ranking-capa";
       const marca = document.createElement("img");
-      marca.src = "./assets/gkli-marca.webp";
-      marca.alt = "GKLI — Cobrança inteligente";
+      marca.src = usarIdentidadeGenske ? logoGenske : "./assets/gkli-marca.webp";
+      marca.alt = usarIdentidadeGenske ? "Genske Advogados" : "GKLI — Cobrança inteligente";
       marca.width = 126;
       capa.append(marca);
       texto(capa, "h2", "Ranking de inadimplência");
@@ -2066,14 +2068,23 @@
       texto(conferencia, "p", "Saldo de cotas do ranking: " + formatarCentavos(ranking.saldo));
       for (const aviso of ranking.avisos) texto(conferencia, "p", aviso, "ranking-aviso");
       documento.append(conferencia);
+      const mosaico = document.createElement("img");
+      if (usarIdentidadeGenske) {
+        mosaico.src = mosaicoGenske;
+        mosaico.alt = "";
+        mosaico.className = "ranking-genske-mosaico";
+        mosaico.width = 82;
+        documento.append(mosaico);
+      }
 
       const imprimir = document.createElement("button");
       imprimir.type = "button";
       imprimir.className = "ranking-imprimir";
       imprimir.textContent = "Imprimir / salvar PDF";
-      imprimir.addEventListener("click", () => {
+      imprimir.addEventListener("click", async () => {
+        if (usarIdentidadeGenske) await Promise.allSettled([document.fonts.ready, marca.decode(), mosaico.decode()]);
         const tituloAnterior = document.title;
-        document.title = "Reflex - Ranking - " + captura.condominio + " - " + ranking.posicao.slice(0, 7);
+        document.title = (usarIdentidadeGenske ? "Genske Advogados" : "Reflex") + " - Ranking - " + captura.condominio + " - " + ranking.posicao.slice(0, 7);
         try { window.print(); } finally { document.title = tituloAnterior; }
       });
       destino.replaceChildren(imprimir, documento);
@@ -2173,12 +2184,14 @@
               return;
             }
             const referencia = captacoes.find(item => String(item.id) === condominio.corpo.value);
-            const regua = lerReguaRanking(localizarCadastro(referencia ?? captura, cadastro));
+            const cadastroCondominio = localizarCadastro(referencia ?? captura, cadastro);
+            const regua = lerReguaRanking(cadastroCondominio);
             if (!regua) {
               conteudo.textContent = "A régua deste condomínio não foi identificada no cadastro. Confira os prazos no cadastro.";
               return;
             }
-            exibirRanking(conteudo, captura, regua, adm.corpo.selectedOptions[0].textContent);
+            const usarIdentidadeGenske = cadastro.some(item => item.cadastro === cadastroCondominio && item.ranking_genske === true);
+            exibirRanking(conteudo, captura, regua, adm.corpo.selectedOptions[0].textContent, usarIdentidadeGenske);
           } catch {
             if (token !== accessToken || atual !== pedido) return;
             conteudo.textContent = "Não foi possível carregar o relatório. Selecione o condomínio novamente.";
@@ -2243,7 +2256,7 @@
           order: "condominio.asc,codigo_condominio.asc,id.asc",
         }) : Promise.resolve([]);
         const cadastro = (modulos.has("captacao") || modulos.has("cadastro") || modulos.has("acordo") || modulos.has("relatorios") || modulos.has("mensageria")) ? consultarEspelho(accessToken, "condominios", {
-          select: "id,nome,administradora,administradora_chave,status,cadastro,espelhamento_automatico,espelhamento_alvos(codigo,administradora),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
+          select: "id,nome,administradora,administradora_chave,status,cadastro,ranking_genske,espelhamento_automatico,espelhamento_alvos(codigo,administradora),condominio_acessos(situacao,administradora,portal)", order: "nome.asc,id.asc",
         }) : Promise.resolve([]);
         espelhamentoGeral.hidden = !perfil.administrador;
         espelhamentoManual.hidden = !perfil.administrador;
