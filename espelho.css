@@ -704,3 +704,37 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
   .ranking-genske-detalhe { break-before: page; }
   .ranking-genske-resumo .ranking-secao { break-inside: avoid; }
 }
+
+.ranking-genske .ranking-capa {
+  padding: 0;
+  background: white;
+  border: 0;
+  border-radius: 0;
+}
+.ranking-genske .ranking-capa img { margin: 0 0 .75rem auto; }
+.ranking-genske-abertura {
+  background: var(--genske-roxo);
+  color: white;
+  padding: clamp(1rem, 4vw, 2rem);
+}
+.ranking-genske-abertura > p:first-child {
+  margin: 0 0 .65rem;
+  color: #f7f2ec;
+  font-size: .8em;
+}
+#relatorios .ranking-genske .ranking-genske-abertura h2 {
+  color: white;
+  font-size: clamp(1.65rem, 4vw, 2.55rem);
+  line-height: 1.12;
+}
+.ranking-genske .ranking-genske-abertura .ranking-condominio {
+  margin-top: .55rem;
+  color: white;
+}
+.ranking-confirmar-judicial { display: block; margin: 0 0 .75rem; }
+
+@media print {
+  .ranking-confirmar-judicial { display: none !important; }
+  .ranking-genske-detalhe .ranking-secao { break-inside: avoid-page; }
+  .ranking-genske-detalhe .ranking-secao :is(h3, p:first-of-type) { break-after: avoid-page; }
+}
