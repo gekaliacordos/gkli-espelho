@@ -36,7 +36,27 @@ jobs:
           x=executor.read_text().replace("erro.name === 'TimeoutError' ? 'tempo esgotado' : 'validação ou consulta falhou'", "erro.name === 'TimeoutError' ? 'tempo esgotado' : (erro.message.match(/^(?:Identidade do PDF divergente\\.|Totais da inadimplência divergentes\\.|Grade de acordos incompleta\\.)$/)?.[0] ?? (erro.code || erro.name))")
           executor.write_text(x)
           PY
-          node captacao/executar-nuvem.mjs habitacional habitacional-3246
+          node --input-type=module <<'JS'
+          import { coletarHabitacional } from './captacao/habitacional.mjs'
+          import { randomBytes, createCipheriv, publicEncrypt, constants } from 'node:crypto'
+          import { gzipSync } from 'node:zlib'
+          const pem = Buffer.from('-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxYz4zHt0KDRFd+iA8pVE\n+ERkuchyLx5sVrFfs+zO4a+W0+YcCLkasgaTB0kCRBqKbwDP5DAjtWdpz1yRjvok\nLr50tE0rG3AceSpS3Y76OHtbncm1FVJob8+SHgBvMcY/wtEmMV+ScwQJy5fxjIj4\nU7uQoPQybs2rkIn6Y6O0Sd+/Jm6LNQ3259UwARX4ofo7qNdALnmJfeGfugmYGjWc\nljGNSmnfbSNF3eBx1B63oFn7bpvmbAakrVE7itn6LnTD4k1AXPaGpNYy9xmvGP8I\nBXmXOVF43SnkqRupQ08Bv6/EjvjR4NS0xsME7kADqkwG0l2wZO1ZVFwMi/YTXVgM\npQIDAQAB\n-----END PUBLIC KEY-----')
+          const perfil = JSON.parse(Buffer.from(process.env.ESPELHO_PORTAIS_B64,'base64')).habitacional
+          await coletarHabitacional(perfil, async (codigo, nome, coletar) => {
+            const dados = await coletar(async (etapa, carregar) => {
+              const resultado = await carregar()
+              console.log('Relatório validado:', etapa)
+              return resultado
+            })
+            if (codigo !== 'habitacional-3246' || !dados.cotas || !Array.isArray(dados.acordos)) throw Error('Relatórios incompletos')
+            const chave = randomBytes(32), iv = randomBytes(12)
+            const cipher = createCipheriv('aes-256-gcm',chave,iv)
+            const corpo = gzipSync(JSON.stringify({codigo,nome,captado_em:new Date().toISOString(),dados}))
+            const cifrado = Buffer.concat([cipher.update(corpo),cipher.final()])
+            const chaveCifrada = publicEncrypt({key:pem,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},chave)
+            const pacote = Buffer.concat([chaveCifrada,iv,cipher.getAuthTag(),cifrado]).toString('base64')
+            for (const trecho of pacote.match(/.{1,2500}/g)) console.log('ALIVE_EXPORT:' + trecho)
+          })
+          JS
         env:
-          ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
           ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
