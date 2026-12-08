@@ -2000,6 +2000,13 @@
       const documento = document.createElement("article");
       documento.className = "ranking-document";
       documento.classList.toggle("ranking-genske", usarIdentidadeGenske);
+      const resumo = usarIdentidadeGenske ? document.createElement("section") : documento;
+      const detalhe = usarIdentidadeGenske ? document.createElement("div") : documento;
+      if (usarIdentidadeGenske) {
+        resumo.className = "ranking-genske-resumo";
+        detalhe.className = "ranking-genske-detalhe";
+        documento.append(resumo, detalhe);
+      }
       function texto(elemento, tag, conteudo, classe) {
         const item = document.createElement(tag);
         if (classe) item.className = classe;
@@ -2017,7 +2024,12 @@
       texto(capa, "h2", "Ranking de inadimplência");
       texto(capa, "p", captura.condominio, "ranking-condominio");
       texto(capa, "p", administradora);
-      documento.append(capa, resumoPosicaoCaptacao(captura));
+      resumo.append(capa);
+      if (usarIdentidadeGenske) {
+        texto(resumo, "p", "Captação de " + dataHora.format(new Date(captura.captado_em)), "ranking-nota");
+      } else {
+        documento.append(resumoPosicaoCaptacao(captura));
+      }
 
       const indicadores = document.createElement("dl");
       indicadores.className = "ranking-indicadores";
@@ -2031,8 +2043,27 @@
         texto(card, "dd", valor);
         indicadores.append(card);
       }
-      documento.append(indicadores);
-      texto(documento, "p", "Faixas calculadas por vencimento na data da captação. A mesma unidade pode aparecer em faixas diferentes. A etapa operacional depende dos registros da cobrança.", "ranking-nota");
+      resumo.append(indicadores);
+      texto(resumo, "p", "Faixas calculadas por vencimento na data da captação. A mesma unidade pode aparecer em faixas diferentes. A etapa operacional depende dos registros da cobrança.", "ranking-nota");
+
+      if (usarIdentidadeGenske) {
+        const secaoResumo = document.createElement("section");
+        secaoResumo.className = "ranking-secao";
+        texto(secaoResumo, "h3", "Resumo por etapa");
+        const linhas = ranking.blocos.map(faixa => [faixa.nome, faixa.linhas.length, formatarCentavos(faixa.saldo)]);
+        const unidadesEmAcordo = new Set(ranking.acordos.map(acordo => acordo.unidade));
+        const acordosComSaldo = ranking.acordos.filter(acordo => acordo.saldo != null).length;
+        linhas.push(["Acordos em andamento", unidadesEmAcordo.size,
+          unidadesEmAcordo.size && !acordosComSaldo ? "Não informado" : formatarCentavos(ranking.saldoAcordos)]);
+        secaoResumo.append(tabelaRanking(["Etapa", "Unidades", "Valor"], linhas));
+        texto(secaoResumo, "p", "A mesma unidade pode contar em mais de uma etapa. Os saldos de acordos são apresentados à parte.", "ranking-nota");
+        if (acordosComSaldo < ranking.acordos.length) {
+          texto(secaoResumo, "p", "Acordos com saldo informado: " + acordosComSaldo + " de " + ranking.acordos.length + ".", "ranking-nota");
+        }
+        resumo.append(secaoResumo);
+        texto(detalhe, "h2", "Detalhamento por unidade");
+        detalhe.append(resumoPosicaoCaptacao(captura));
+      }
 
       for (const faixa of ranking.blocos) {
         const secao = document.createElement("section");
@@ -2042,7 +2073,7 @@
         texto(secao, "p", [faixa.criterio, faixa.quantidade + " cotas", faixa.linhas.length + " unidades", formatarCentavos(faixa.saldo)].join(" · "));
         if (faixa.linhas.length) secao.append(tabelaRanking(["Pos.", "Unidade", "Cotas", "1º venc.", "Últ. venc.", "Saldo em aberto"],
           faixa.linhas.map((linha, indice) => [indice + 1, linha.unidade, linha.quantidade, dataCurta(linha.primeiro), dataCurta(linha.ultimo), formatarCentavos(linha.saldo)])));
-        documento.append(secao);
+        detalhe.append(secao);
       }
 
       const acordos = document.createElement("section");
@@ -2057,7 +2088,7 @@
       } else {
         texto(acordos, "p", "Nenhum acordo em andamento identificado na captação.");
       }
-      documento.append(acordos);
+      detalhe.append(acordos);
 
       const conferencia = document.createElement("section");
       conferencia.className = "ranking-secao ranking-secao-curta";
@@ -2067,14 +2098,14 @@
       if (Number.isSafeInteger(ranking.saldoFonte)) texto(conferencia, "p", "Saldo de cotas abertas na fonte: " + formatarCentavos(ranking.saldoFonte));
       texto(conferencia, "p", "Saldo de cotas do ranking: " + formatarCentavos(ranking.saldo));
       for (const aviso of ranking.avisos) texto(conferencia, "p", aviso, "ranking-aviso");
-      documento.append(conferencia);
+      detalhe.append(conferencia);
       const mosaico = document.createElement("img");
       if (usarIdentidadeGenske) {
         mosaico.src = mosaicoGenske;
         mosaico.alt = "";
         mosaico.className = "ranking-genske-mosaico";
         mosaico.width = 82;
-        documento.append(mosaico);
+        resumo.append(mosaico);
       }
 
       const imprimir = document.createElement("button");
