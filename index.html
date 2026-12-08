@@ -2021,15 +2021,20 @@
       marca.alt = usarIdentidadeGenske ? "Genske Advogados" : "GKLI — Cobrança inteligente";
       marca.width = 126;
       capa.append(marca);
-      texto(capa, "h2", "Ranking de inadimplência");
-      texto(capa, "p", captura.condominio, "ranking-condominio");
-      texto(capa, "p", administradora);
-      resumo.append(capa);
       if (usarIdentidadeGenske) {
-        texto(resumo, "p", "Captação de " + dataHora.format(new Date(captura.captado_em)), "ranking-nota");
+        const abertura = document.createElement("div");
+        abertura.className = "ranking-genske-abertura";
+        texto(abertura, "p", administradora + " / Captação de " + dataHora.format(new Date(captura.captado_em)));
+        texto(abertura, "h2", "Ranking de inadimplência");
+        texto(abertura, "p", captura.condominio, "ranking-condominio");
+        capa.append(abertura);
       } else {
-        documento.append(resumoPosicaoCaptacao(captura));
+        texto(capa, "h2", "Ranking de inadimplência");
+        texto(capa, "p", captura.condominio, "ranking-condominio");
+        texto(capa, "p", administradora);
       }
+      resumo.append(capa);
+      if (!usarIdentidadeGenske) documento.append(resumoPosicaoCaptacao(captura));
 
       const indicadores = document.createElement("dl");
       indicadores.className = "ranking-indicadores";
@@ -2065,14 +2070,28 @@
         detalhe.append(resumoPosicaoCaptacao(captura));
       }
 
+      let controlePreparacaoJudicial;
       for (const faixa of ranking.blocos) {
         const secao = document.createElement("section");
         secao.className = "ranking-secao";
         secao.classList.toggle("ranking-secao-curta", faixa.linhas.length <= 6);
-        texto(secao, "h3", faixa.nome);
+        const tituloFaixa = texto(secao, "h3", faixa.nome);
         texto(secao, "p", [faixa.criterio, faixa.quantidade + " cotas", faixa.linhas.length + " unidades", formatarCentavos(faixa.saldo)].join(" · "));
         if (faixa.linhas.length) secao.append(tabelaRanking(["Pos.", "Unidade", "Cotas", "1º venc.", "Últ. venc.", "Saldo em aberto"],
           faixa.linhas.map((linha, indice) => [indice + 1, linha.unidade, linha.quantidade, dataCurta(linha.primeiro), dataCurta(linha.ultimo), formatarCentavos(linha.saldo)])));
+        if (usarIdentidadeGenske && faixa.nome === "Prazo de cobrança ativa atingido" && faixa.linhas.length) {
+          const nota = texto(secao, "p", "* As cotas seguem em cobrança e estão sendo preparadas para o início da cobrança judicial.", "ranking-nota");
+          nota.hidden = true;
+          const caixa = document.createElement("input");
+          caixa.type = "checkbox";
+          controlePreparacaoJudicial = document.createElement("label");
+          controlePreparacaoJudicial.className = "ranking-confirmar-judicial";
+          controlePreparacaoJudicial.append(caixa, " Cotas com prazo atingido em preparação para cobrança judicial");
+          caixa.addEventListener("change", () => {
+            tituloFaixa.textContent = faixa.nome + (caixa.checked ? " *" : "");
+            nota.hidden = !caixa.checked;
+          });
+        }
         detalhe.append(secao);
       }
 
@@ -2118,7 +2137,7 @@
         document.title = (usarIdentidadeGenske ? "Genske Advogados" : "Reflex") + " - Ranking - " + captura.condominio + " - " + ranking.posicao.slice(0, 7);
         try { window.print(); } finally { document.title = tituloAnterior; }
       });
-      destino.replaceChildren(imprimir, documento);
+      destino.replaceChildren(...(controlePreparacaoJudicial ? [controlePreparacaoJudicial] : []), imprimir, documento);
     }
 
     function exibirPreviaCobranca(destino, captura, regua, selecao) {
