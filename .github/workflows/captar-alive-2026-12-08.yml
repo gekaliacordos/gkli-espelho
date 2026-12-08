@@ -26,7 +26,15 @@ jobs:
           b=s.index('\n]',a)+2
           s=s[:a]+"export const alvosHabitacional = [['3246', 'ALIVE HOME CLUB BELEM', 'Alive Home Club Belém']]"+s[b:]
           s=s.replace("const unidade = (bloco, numero) => bloco === '0' ? numero : bloco + ' / ' + numero","const unidade = (bloco, numero) => bloco + '/' + numero.padStart(6, '0')")
+          s=s.replace("await pagina.getByText(alvo[1] + ' - Advogado', { exact: false }).click()", """const perfil = pagina.getByText(/ALIVE\\s+HOME\\s+CLUB\\s+BEL[EÉ]M.*Advogado/i).filter({ visible: true });
+          console.info('Perfis jurídicos do Alive:', await perfil.count());
+          await perfil.click()""")
+          s=s.replace("await pagina.getByText(alvo[1], { exact: true }).first().waitFor()", "await pagina.getByText(/ALIVE\\s+HOME\\s+CLUB\\s+BEL[EÉ]M/i).filter({ visible: true }).first().waitFor()")
+          s=s.replace("m[2] !== nome", "m[2].normalize('NFD').replace(/\\p{Diacritic}/gu, '').trim() !== nome")
           p.write_text(s)
+          executor=Path('captacao/executar-nuvem.mjs')
+          x=executor.read_text().replace("erro.name === 'TimeoutError' ? 'tempo esgotado' : 'validação ou consulta falhou'", "erro.name === 'TimeoutError' ? 'tempo esgotado' : (erro.message.match(/^(?:Identidade do PDF divergente\\.|Totais da inadimplência divergentes\\.|Grade de acordos incompleta\\.)$/)?.[0] ?? (erro.code || erro.name))")
+          executor.write_text(x)
           PY
           node captacao/executar-nuvem.mjs habitacional habitacional-3246
         env:
