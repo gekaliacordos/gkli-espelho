@@ -1,7 +1,7 @@
 @font-face {
   font-family: Montserrat;
   src: url("./assets/montserrat.woff2") format("woff2");
-  font-weight: 600 800;
+  font-weight: 400 800;
   font-display: swap;
 }
 
@@ -662,4 +662,36 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
 }
 @media print {
   .posicao-captacao { break-inside: avoid; }
+}
+
+
+.ranking-genske {
+  --genske-roxo: #351b40;
+  --genske-petroleo: #084b60;
+  --genske-creme: #f7f2ec;
+  --genske-malva: #a07192;
+  color: var(--genske-roxo);
+  font-family: Montserrat, sans-serif;
+}
+.ranking-genske .ranking-capa,
+.ranking-genske .ranking-indicadores div,
+.ranking-genske .tabela-ranking tbody tr:nth-child(even) { background: var(--genske-creme); }
+.ranking-genske .ranking-capa { border-bottom: 2px solid var(--genske-malva); }
+.ranking-genske .ranking-capa::after { content: none; }
+.ranking-genske :is(.ranking-capa h2, .ranking-condominio, .ranking-indicadores dd, .ranking-secao h3) {
+  color: var(--genske-roxo);
+}
+.ranking-genske :is(.ranking-nota, .ranking-secao > p) { color: var(--genske-petroleo); }
+.ranking-genske .tabela-ranking th { background: var(--genske-roxo); color: white; }
+.ranking-genske-mosaico { display: block; height: auto; margin-top: 1rem; }
+
+@page ranking-genske {
+  size: A4;
+  margin: 13mm 14mm 15mm;
+  @bottom-left { content: "Genske Advogados"; color: #351b40; font: 8pt Montserrat, sans-serif; }
+  @bottom-right { content: counter(page) " / " counter(pages); color: #351b40; font: 8pt Montserrat, sans-serif; }
+}
+@media print {
+  body:has(#relatorios-area:not([hidden]) .ranking-genske) { page: ranking-genske; }
+  .ranking-genske-mosaico { break-inside: avoid; }
 }
