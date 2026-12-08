@@ -695,3 +695,12 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
   body:has(#relatorios-area:not([hidden]) .ranking-genske) { page: ranking-genske; }
   .ranking-genske-mosaico { break-inside: avoid; }
 }
+
+.ranking-genske-resumo .tabela-ranking th:first-child { width: 55%; }
+.ranking-genske-resumo .tabela-ranking th:nth-child(2) { width: 18%; }
+.ranking-genske-detalhe > h2 { color: var(--genske-roxo); }
+
+@media print {
+  .ranking-genske-detalhe { break-before: page; }
+  .ranking-genske-resumo .ranking-secao { break-inside: avoid; }
+}
