@@ -696,13 +696,13 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
   .ranking-genske-mosaico { break-inside: avoid; }
 }
 
-.ranking-genske-resumo .tabela-ranking th:first-child { width: 55%; }
-.ranking-genske-resumo .tabela-ranking th:nth-child(2) { width: 18%; }
-.ranking-genske-detalhe > h2 { color: var(--genske-roxo); }
+.ranking-resumo-institucional .tabela-ranking th:first-child { width: 55%; }
+.ranking-resumo-institucional .tabela-ranking th:nth-child(2) { width: 18%; }
+.ranking-detalhe-institucional > h2 { color: var(--genske-roxo); }
 
 @media print {
-  .ranking-genske-detalhe { break-before: page; }
-  .ranking-genske-resumo .ranking-secao { break-inside: avoid; }
+  .ranking-detalhe-institucional { break-before: page; }
+  .ranking-resumo-institucional .ranking-secao { break-inside: avoid; }
 }
 
 .ranking-genske .ranking-capa {
@@ -712,22 +712,22 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
   border-radius: 0;
 }
 .ranking-genske .ranking-capa img { margin: 0 0 .75rem auto; }
-.ranking-genske-abertura {
+.ranking-abertura-institucional {
   background: var(--genske-roxo);
   color: white;
   padding: clamp(1rem, 4vw, 2rem);
 }
-.ranking-genske-abertura > p:first-child {
+.ranking-abertura-institucional > p:first-child {
   margin: 0 0 .65rem;
   color: #f7f2ec;
   font-size: .8em;
 }
-#relatorios .ranking-genske .ranking-genske-abertura h2 {
+#relatorios :is(.ranking-genske, .ranking-gkli) .ranking-abertura-institucional h2 {
   color: white;
   font-size: clamp(1.65rem, 4vw, 2.55rem);
   line-height: 1.12;
 }
-.ranking-genske .ranking-genske-abertura .ranking-condominio {
+.ranking-genske .ranking-abertura-institucional .ranking-condominio {
   margin-top: .55rem;
   color: white;
 }
@@ -735,6 +735,29 @@ li { margin: .4rem 0; overflow-wrap: anywhere; }
 
 @media print {
   .ranking-confirmar-judicial { display: none !important; }
-  .ranking-genske-detalhe .ranking-secao { break-inside: avoid-page; }
-  .ranking-genske-detalhe .ranking-secao :is(h3, p:first-of-type) { break-after: avoid-page; }
+  .ranking-detalhe-institucional .ranking-secao { break-inside: avoid-page; }
+  .ranking-detalhe-institucional .ranking-secao :is(h3, p:first-of-type) { break-after: avoid-page; }
+}
+
+.ranking-gkli .ranking-capa {
+  padding: 0;
+  background: white;
+  border-bottom: 2px solid #d9cce8;
+  border-radius: 0;
+}
+.ranking-gkli .ranking-capa::after { content: none; }
+.ranking-gkli .ranking-capa img { margin: 0 0 .75rem auto; }
+.ranking-gkli .ranking-abertura-institucional { background: #03658c; }
+.ranking-gkli .ranking-abertura-institucional > p:first-child { color: #e6f0f5; }
+.ranking-gkli .ranking-detalhe-institucional > h2 { color: #03658c; }
+.ranking-gkli .tabela-ranking th { background: #03658c; color: white; }
+
+@page ranking-gkli {
+  size: A4;
+  margin: 13mm 14mm 15mm;
+  @bottom-left { content: "GKLI"; color: #03658c; font: 8pt Nunito, sans-serif; }
+  @bottom-right { content: counter(page) " / " counter(pages); color: #03658c; font: 8pt Nunito, sans-serif; }
+}
+@media print {
+  body:has(#relatorios-area:not([hidden]) .ranking-gkli) { page: ranking-gkli; }
 }
