@@ -22,7 +22,10 @@ const data = texto => '20' + texto.slice(6) + '-' + texto.slice(3, 5) + '-' + te
 
 function conferirIdentidade(texto, [codigo, nome]) {
   const ids = [...texto.matchAll(/(?:^|Condomínio:\s*)(\d{4}) - (.*?)CNPJ:/gm)]
-  if (!ids.length || ids.some(m => m[1] !== codigo || m[2] !== nome)) throw Error('Identidade do PDF divergente.')
+  const normalizarNome = valor => valor.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().replace(/\s+/g, ' ').toUpperCase()
+  if (!ids.length || ids.some(m => m[1] !== codigo || normalizarNome(m[2]) !== normalizarNome(nome))) {
+    throw Error('Identidade do PDF divergente.')
+  }
 }
 
 function lerCotas(texto, alvo) {
@@ -233,10 +236,23 @@ export async function coletarHabitacional(credenciais, visitar) {
     etapa = 'relatórios por condomínio'
     for (const alvo of alvosHabitacional) {
       await visitar('habitacional-' + alvo[0], alvo[2], async etapa => {
-        if (!naListaHabitacional(new URL(pagina.url()))) await pagina.goto(origem + '/parceiro/Home/CondominioLista', { waitUntil: 'domcontentloaded' })
-        await pagina.getByText(alvo[1] + ' - Advogado', { exact: false }).click()
-        await avancar.click()
-        await pagina.getByText(alvo[1], { exact: true }).first().waitFor()
+        const selecionado = await etapa('seleção do condomínio', async () => {
+          if (!naListaHabitacional(new URL(pagina.url()))) {
+            await pagina.goto(origem + '/parceiro/Home/CondominioLista', { waitUntil: 'domcontentloaded' })
+          }
+          if (!naListaHabitacional(new URL(pagina.url()))) throw Error('Lista da Habitacional indisponível.')
+          const nome = alvo[1].split(/\s+/).map(parte => RegExp.escape(parte)).join('\\s+')
+          const perfil = pagina.getByText(new RegExp(nome + '.*Advogado', 'i')).filter({ visible: true })
+          await perfil.click()
+          if (naListaHabitacional(new URL(pagina.url()))) {
+            const confirmar = pagina.getByRole('button', { name: /^(?:avançar|acessar|entrar|continuar|confirmar)$/i })
+              .filter({ visible: true })
+            await confirmar.click()
+          }
+          await pagina.getByText(new RegExp(nome, 'i')).filter({ visible: true }).first().waitFor()
+          return true
+        })
+        if (!selecionado) return {}
         const relatorio = async rota => {
           await pagina.goto(origem + '/parceiro/' + rota + '/index', { waitUntil: 'domcontentloaded' })
           await pagina.getByText('Todas as unidades', { exact: true }).click()
