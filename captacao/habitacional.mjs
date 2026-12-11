@@ -217,9 +217,18 @@ export async function coletarHabitacional(credenciais, visitar) {
       await new Promise(resolve => setTimeout(resolve, 5000))
     }
     if (!token || new URL(pagina.url()).origin !== origem) throw Error('Token novo da Habitacional não confirmado.')
-    etapa = 'autenticação no portal'
-    await pagina.locator('#token').fill(token)
-    await avancar.click()
+    etapa = 'preenchimento do código no portal'
+    const campoToken = pagina.locator('#token')
+    const formularioToken = pagina.locator('form').filter({ has: campoToken })
+    const rotaToken = await formularioToken.getAttribute('action')
+    const destinoToken = new URL(rotaToken || pagina.url(), pagina.url())
+    if (destinoToken.origin !== origem || !/^\/parceiro\/Login(?:\/|$)/i.test(destinoToken.pathname)) {
+      throw Error('Origem do formulário do código divergente.')
+    }
+    await campoToken.fill(token)
+    etapa = 'envio do código ao portal'
+    await formularioToken.locator('button[type=submit], button:not([type]), input[type=submit]').filter({ visible: true }).click()
+    etapa = 'validação do código no portal'
     await pagina.waitForURL(naListaHabitacional)
     etapa = 'relatórios por condomínio'
     for (const alvo of alvosHabitacional) {
