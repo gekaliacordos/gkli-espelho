@@ -58,6 +58,20 @@ export async function coletarManager(credenciais, visitar) {
           mudou.catch(() => {})
           await menu.locator('select[name=Conteudo]').selectOption({ label: 'Acordos Online' })
           const frame = await mudou
+          await frame.getByRole('button', { name: /Consultar|Avançar/i }).first().waitFor()
+          const emAberto = /^(?:Somente\s+)?(?:em\s+)?Abertos?$/i
+          const filtros = frame.locator('select').filter({
+            has: frame.locator('option').filter({ hasText: emAberto }),
+          })
+          if (await filtros.count() === 1) {
+            const filtro = filtros.first()
+            const opcao = filtro.locator('option').filter({ hasText: emAberto })
+            const valor = await opcao.getAttribute('value')
+            if (valor !== null) await filtro.selectOption(valor)
+          } else if (await filtros.count() === 0) {
+            const filtro = frame.getByRole('radio', { name: emAberto })
+            if (await filtro.count() === 1) await filtro.check()
+          }
           await filtrarWebware(frame)
           await frame.getByText(/Total Geral|Não há acordos registrados/i).first().waitFor({ timeout: 75_000 })
           const paginador = frame.locator('select[name=page]')
@@ -77,14 +91,18 @@ export async function coletarManager(credenciais, visitar) {
             const leitura = await frame.evaluate(() => {
               const texto = document.body.innerText
               const tabela = [...document.querySelectorAll('table')].find(t => /Bloco[\s\S]*Unidade[\s\S]*Processo[\s\S]*Parcela/.test(t.innerText))
+              const titulo = /Acompanhamento\s+de\s+Acordos?\s*[:–-]?\s*(?:Somente\s+)?(?:em\s+)?Abertos?\b(?!\s+e\s+Baixados?)/i
               return {
-                valido: texto.includes('Acompanhamento de Acordo: Somente em Aberto'),
+                valido: titulo.test(texto),
+                incluiBaixados: /Acompanhamento\s+de\s+Acordos?\s*[:–-]?\s*Abertos?\s+e\s+Baixados?/i.test(texto),
                 vazio: /nenhum acordo|não (?:há|existem) acordos|sem acordos/i.test(texto),
                 linhas: tabela ? [...tabela.rows].map(r => [...r.cells].map(c => ({ texto: c.innerText.trim(), colspan: c.colSpan }))) : null,
               }
             })
             if (!leitura.valido || (!leitura.linhas && !leitura.vazio)) {
-              console.info('manager-' + alvo.codigo, 'grade de acordos', leitura.valido ? 'tabela ausente' : 'recorte divergente')
+              const motivo = leitura.valido ? 'tabela ausente'
+                : leitura.incluiBaixados ? 'recorte aberto e baixado' : 'recorte divergente'
+              console.info('manager-' + alvo.codigo, 'grade de acordos', motivo)
               throw Error('Recorte da grade não confirmado.')
             }
             if (!leitura.linhas) continue
