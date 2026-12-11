@@ -51,7 +51,7 @@ export async function coletarManager(credenciais, visitar) {
             .innerText({ timeout: alvo.prazoCotasMs })
           return lerCotasWebware(frame, titulo.replace(/^.*?Condom[ií]nio:\s*\d+\s*-\s*/i, '').trim(), alvo.prazoCotasMs)
         })
-        const acordos = await etapa('acordos', async () => {
+        const grade = await etapa('acordos', async () => {
           const mudou = pagina.waitForEvent('framenavigated', {
             predicate: f => f.name() === 'conteudo' && f.url().startsWith(origem + '/bin/rt/gAcordo.asp'),
           })
@@ -121,8 +121,7 @@ export async function coletarManager(credenciais, visitar) {
               acordos.push(acordo)
             }
           }
-          const emAndamento = relatorioIncluiBaixados ? acordos.filter(a => a.total.saldo_centavos > 0) : acordos
-          return emAndamento.map(a => {
+          const converter = a => {
             const periodo = a.periodo.split(/\s+a\s+/i)
             return {
               unidade: a.bloco + '/' + a.unidade, numero: a.processo, principal: a.valor_principal_centavos,
@@ -135,9 +134,15 @@ export async function coletarManager(credenciais, visitar) {
                 pagamento: p.data_recebimento ? dataIso(p.data_recebimento) : null, recebido: p.recebido_centavos,
               })),
             }
-          })
+          }
+          if (!relatorioIncluiBaixados) return { acordos: acordos.map(converter) }
+          const emAndamento = acordos.filter(a => a.total.saldo_centavos > 0)
+          return {
+            acordos: emAndamento.map(converter),
+            acordosBaixados: emAndamento.length === 0 ? acordos.filter(a => a.total.saldo_centavos === 0).map(converter) : [],
+          }
         })
-        return { cotas, acordos }
+        return { cotas, ...grade }
       })
     }
   } finally {
