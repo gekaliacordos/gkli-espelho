@@ -176,11 +176,23 @@ export async function coletarEspelhoLello({ codigo, nome, busca = nome, usuario,
           return { unidade, recibo: r[0], vencimento: dataBR(r[1]), valores: r.slice(2).map(dinheiro) }
         })
       }, 'Cotas')).flat()
-      if ((!unidadesConsulta && itens.length !== Number(totalCotas)) || itens.some(c => c.valores.length < 5 || c.valores.some(v => v === null))) {
-        progresso('Cotas conferidas: ' + itens.length + '/' + totalCotas + ' · formatos ' + JSON.stringify(Object.fromEntries(formatos)))
+      const porRecibo = new Map()
+      for (const cota of itens) {
+        const chave = cota.unidade + ':' + cota.recibo
+        const anterior = porRecibo.get(chave)
+        if (anterior && (anterior.vencimento !== cota.vencimento ||
+          anterior.valores.length !== cota.valores.length ||
+          anterior.valores.some((valor, indice) => valor !== cota.valores[indice]))) {
+          throw Error('Detalhamento de cotas diverge do total da Lello.')
+        }
+        porRecibo.set(chave, cota)
+      }
+      const cotasUnicas = [...porRecibo.values()]
+      if ((!unidadesConsulta && cotasUnicas.length !== Number(totalCotas)) || cotasUnicas.some(c => c.valores.length < 5 || c.valores.some(v => v === null))) {
+        progresso('Cotas conferidas: ' + cotasUnicas.length + ' recibos únicos em ' + itens.length + ' linhas, ante ' + totalCotas + ' no índice · formatos ' + JSON.stringify(Object.fromEntries(formatos)))
         throw Error('Detalhamento de cotas diverge do total da Lello.')
       }
-      return itens
+      return cotasUnicas
     })
     const consultadoEm = new Date().toISOString()
 
