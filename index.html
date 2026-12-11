@@ -834,8 +834,8 @@
       const botao = espelhamentoManual.querySelector("button");
       const retorno = espelhamentoManual.querySelector("[role=status]");
       const estados = {
-        alvo_indisponivel: "Este condomínio não está disponível para captação manual.",
-        envio_em_andamento: "Já existe um envio em andamento para este condomínio.",
+        alvo_indisponivel: "A seleção não está disponível para captação manual.",
+        envio_em_andamento: "Já existe um envio em andamento para esta seleção.",
         configuracao_pendente: "O disparo pelo GitHub ainda não foi configurado.",
         envio_nao_confirmado: "O GitHub não confirmou o envio. Verifique as execuções antes de tentar novamente.",
         github_indisponivel: "O GitHub recusou o disparo. Verifique a configuração do coletor.",
@@ -850,12 +850,21 @@
       const execucoes = new Map();
       let enviando = false;
 
+      function alvoSelecionado() {
+        if (administradora.value === "todas") return { administradora: "todas", codigo: "" };
+        if (!administradora.value || !condominio.value) return null;
+        return { administradora: administradora.value, codigo: condominio.value };
+      }
+
+      const chaveDoAlvo = alvo => alvo ? alvo.administradora + ":" + alvo.codigo : "";
+
       function mostrarAndamento() {
-        const execucao = execucoes.get(condominio.value);
+        const alvo = alvoSelecionado();
+        const execucao = execucoes.get(chaveDoAlvo(alvo));
         const mensagem = execucao?.mensagem ?? "";
         if (retorno.textContent !== mensagem) retorno.textContent = mensagem;
         retorno.toggleAttribute("data-ocupado", Boolean(execucao?.ativa));
-        botao.disabled = enviando || !condominio.value || Boolean(execucao?.ativa);
+        botao.disabled = enviando || !alvo || Boolean(execucao?.ativa);
       }
 
       function chamarEspelhamento(rota, argumentos) {
@@ -866,8 +875,8 @@
         });
       }
 
-      async function acompanhar(codigo, registro) {
-        if (token !== accessToken || execucoes.get(codigo) !== registro) return;
+      async function acompanhar(chave, registro) {
+        if (token !== accessToken || execucoes.get(chave) !== registro) return;
         try {
           const resposta = await chamarEspelhamento("consultar_espelhamento_manual", { execucao: registro.id });
           if (!resposta.ok) throw new Error("Status indisponível");
@@ -880,7 +889,9 @@
             if (!Object.hasOwn(andamento, estado)) throw new Error("Status indisponível");
             registro.falhas = 0;
             registro.ativa = estado === "na_fila" || estado === "captando";
-            registro.mensagem = andamento[estado] + (estado === "falhou" ? " · #" + registro.id : "");
+            const mensagem = estado === "falhou" && chave === "todas:"
+              ? "Rodada concluída com falhas" : andamento[estado];
+            registro.mensagem = mensagem + (estado === "falhou" ? " · #" + registro.id : "");
           }
         } catch {
           if (token !== accessToken) return;
@@ -889,8 +900,8 @@
             registro.mensagem = "Status indisponível no GitHub · #" + registro.id;
           }
         }
-        if (condominio.value === codigo) mostrarAndamento();
-        if (registro.ativa) setTimeout(() => void acompanhar(codigo, registro), 25000);
+        if (chaveDoAlvo(alvoSelecionado()) === chave) mostrarAndamento();
+        if (registro.ativa) setTimeout(() => void acompanhar(chave, registro), 25000);
       }
 
       espelhamentoManual.hidden = false;
@@ -910,11 +921,19 @@
         });
         if (token !== accessToken) return;
         const disponiveis = new Map(alvos.map(a => [a.administradora, a.administradora_nome]));
-        administradora.replaceChildren(new Option("Selecione", ""), ...Array.from(disponiveis, ([chave, nome]) => new Option(nome, chave)));
+        const opcoesAdministradoras = Array.from(disponiveis, ([chave, nome]) => new Option(nome, chave));
+        if (disponiveis.size) opcoesAdministradoras.unshift(new Option("Todos", "todas"));
+        administradora.replaceChildren(new Option("Selecione", ""), ...opcoesAdministradoras);
         administradora.disabled = !disponiveis.size;
         if (!disponiveis.size) retorno.textContent = "Nenhum condomínio ativo tem coletor vinculado a esta conta.";
 
         administradora.onchange = () => {
+          if (administradora.value === "todas") {
+            condominio.replaceChildren(new Option("Todos os condomínios dos coletores", ""));
+            condominio.disabled = true;
+            mostrarAndamento();
+            return;
+          }
           const opcoes = alvos.filter(a => a.administradora === administradora.value);
           const contagem = new Map();
           for (const { condominio: nome } of opcoes) contagem.set(nome, (contagem.get(nome) ?? 0) + 1);
@@ -926,10 +945,11 @@
         condominio.onchange = mostrarAndamento;
         espelhamentoManual.onsubmit = async evento => {
           evento.preventDefault();
-          if (botao.disabled || !administradora.value || !condominio.value || token !== accessToken) return;
-          const alvo = { administradora: administradora.value, codigo: condominio.value };
+          const alvo = alvoSelecionado();
+          if (botao.disabled || !alvo || token !== accessToken) return;
+          const chave = chaveDoAlvo(alvo);
           const registro = { id: null, ativa: true, falhas: 0, mensagem: "Enviando ao GitHub…" };
-          execucoes.set(alvo.codigo, registro);
+          execucoes.set(chave, registro);
           enviando = true;
           administradora.disabled = condominio.disabled = true;
           mostrarAndamento();
@@ -953,9 +973,10 @@
             if (token === accessToken) {
               enviando = false;
               registro.ativa = Boolean(registro.id);
-              administradora.disabled = condominio.disabled = false;
+              administradora.disabled = false;
+              condominio.disabled = alvo.administradora === "todas";
               mostrarAndamento();
-              if (registro.ativa) void acompanhar(alvo.codigo, registro);
+              if (registro.ativa) void acompanhar(chave, registro);
             }
           }
         };

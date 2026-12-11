@@ -17,6 +17,9 @@ on:
       manager_cotas:
         description: Manager com apenas cotas pendentes
         type: string
+      manager_acordos:
+        description: Manager com apenas acordos pendentes
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -30,7 +33,7 @@ jobs:
     concurrency:
       group: captar-portal-${{ matrix.portal }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.portal == 'manager' && inputs.manager_acordos != '' && 180 || 90 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,7 +47,7 @@ jobs:
           PORTAL: ${{ matrix.portal }}
           COMPLETOS: ${{ inputs[matrix.portal] }}
           SO_COTAS: ${{ inputs[format('{0}_cotas', matrix.portal)] }}
-          SO_ACORDOS: ${{ matrix.portal == 'bbz' && inputs.bbz_acordos || '' }}
+          SO_ACORDOS: ${{ inputs[format('{0}_acordos', matrix.portal)] }}
           ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
           ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
         run: |

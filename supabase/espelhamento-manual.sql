@@ -33,7 +33,11 @@ begin
     raise exception 'Acesso negado' using errcode = '42501';
   end if;
 
-  if $1 is null or $2 is null or $2 !~ '^[a-z0-9-]{1,60}$'
+  if $1 = 'todas' then
+    if $2 is distinct from '' then
+      return jsonb_build_object('estado', 'alvo_indisponivel');
+    end if;
+  elsif $1 is null or $2 is null or $2 !~ '^[a-z0-9-]{1,60}$'
      or not exists (
        select 1 from public.espelhamento_alvos_manuais a
        where a.administradora = $1 and a.codigo = $2

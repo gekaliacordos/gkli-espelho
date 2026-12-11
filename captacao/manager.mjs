@@ -5,7 +5,8 @@ import { filtrarWebware, lerCotasWebware } from './webware-nuvem.mjs'
 
 import { interpretarTabela } from './manager-grade.mjs'
 
-const portal = 'https://www.manageradm.com.br/atentum/'
+const portal = 'https://atentum.webware.com.br/'
+const destinoLogin = 'https://www.webware.com.br/bin/login.asp'
 const origem = 'https://atentum-s9.webware.com.br'
 export const alvosManager = JSON.parse(await readFile(new URL('./alvos-manager.json', import.meta.url)))
 const codigo = texto => String(texto).replace(/^0+(?=\d)/, '')
@@ -28,9 +29,10 @@ export async function coletarManager(credenciais, visitar) {
   try {
     await pagina.goto(portal, { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== new URL(portal).origin) throw Error('Origem do login divergente.')
-    await pagina.locator('input[type=text]:visible').first().fill(credenciais.usuario)
-    await pagina.locator('input[type=password]:visible').first().fill(credenciais.senha)
-    await pagina.getByRole('button', { name: /^Entrar$/i }).click()
+    const formulario = pagina.locator(`form[action="${destinoLogin}"]`)
+    await formulario.locator('#usuario').fill(credenciais.usuario)
+    await formulario.locator('#senha').fill(credenciais.senha)
+    await formulario.getByRole('button', { name: /^acessar$/i }).click()
     await pagina.waitForURL(url => url.origin === origem)
     for (const alvo of alvosManager) {
       await visitar('manager-' + alvo.codigo, alvo.nome, async etapa => {
@@ -49,7 +51,7 @@ export async function coletarManager(credenciais, visitar) {
             .innerText({ timeout: alvo.prazoCotasMs })
           return lerCotasWebware(frame, titulo.replace(/^.*?Condom[ií]nio:\s*\d+\s*-\s*/i, '').trim(), alvo.prazoCotasMs)
         })
-        const acordos = await etapa('acordos', async () => {
+        const grade = await etapa('acordos', async () => {
           const mudou = pagina.waitForEvent('framenavigated', {
             predicate: f => f.name() === 'conteudo' && f.url().startsWith(origem + '/bin/rt/gAcordo.asp'),
           })
@@ -63,6 +65,7 @@ export async function coletarManager(credenciais, visitar) {
           if (numeros.length > 200 || new Set(numeros).size !== numeros.length) throw Error('Paginação da Manager inválida.')
           const acordos = []
           const processos = new Set()
+          let relatorioIncluiBaixados
           for (const numero of numeros.length ? numeros : [null]) {
             if (numero !== null && await paginador.inputValue() !== numero) {
               const anterior = await frame.locator('#tableAcordo').innerText()
@@ -75,16 +78,23 @@ export async function coletarManager(credenciais, visitar) {
             const leitura = await frame.evaluate(() => {
               const texto = document.body.innerText
               const tabela = [...document.querySelectorAll('table')].find(t => /Bloco[\s\S]*Unidade[\s\S]*Processo[\s\S]*Parcela/.test(t.innerText))
+              const titulo = /Acompanhamento\s+de\s+Acordos?\s*[:–-]?\s*(?:Somente\s+)?(?:em\s+)?Abertos?\b(?!\s+e\s+Baixados?)/i
               return {
-                valido: texto.includes('Acompanhamento de Acordo: Somente em Aberto'),
+                valido: titulo.test(texto),
+                incluiBaixados: /Acompanhamento\s+de\s+Acordos?\s*[:–-]?\s*Abertos?\s+e\s+Baixados?/i.test(texto),
                 vazio: /nenhum acordo|não (?:há|existem) acordos|sem acordos/i.test(texto),
                 linhas: tabela ? [...tabela.rows].map(r => [...r.cells].map(c => ({ texto: c.innerText.trim(), colspan: c.colSpan }))) : null,
               }
             })
-            if (!leitura.valido || (!leitura.linhas && !leitura.vazio)) {
-              console.info('manager-' + alvo.codigo, 'grade de acordos', leitura.valido ? 'tabela ausente' : 'recorte divergente')
+            if ((!leitura.valido && !leitura.incluiBaixados) || (!leitura.linhas && !leitura.vazio)) {
+              const motivo = leitura.valido || leitura.incluiBaixados ? 'tabela ausente' : 'recorte divergente'
+              console.info('manager-' + alvo.codigo, 'grade de acordos', motivo)
               throw Error('Recorte da grade não confirmado.')
             }
+            if (relatorioIncluiBaixados !== undefined && relatorioIncluiBaixados !== leitura.incluiBaixados) {
+              throw Error('Recorte da grade mudou durante a paginação.')
+            }
+            relatorioIncluiBaixados = leitura.incluiBaixados
             if (!leitura.linhas) continue
             let resultados
             try {
@@ -111,7 +121,7 @@ export async function coletarManager(credenciais, visitar) {
               acordos.push(acordo)
             }
           }
-          return acordos.map(a => {
+          const converter = a => {
             const periodo = a.periodo.split(/\s+a\s+/i)
             return {
               unidade: a.bloco + '/' + a.unidade, numero: a.processo, principal: a.valor_principal_centavos,
@@ -124,9 +134,15 @@ export async function coletarManager(credenciais, visitar) {
                 pagamento: p.data_recebimento ? dataIso(p.data_recebimento) : null, recebido: p.recebido_centavos,
               })),
             }
-          })
+          }
+          if (!relatorioIncluiBaixados) return { acordos: acordos.map(converter) }
+          const emAndamento = acordos.filter(a => a.total.saldo_centavos > 0)
+          return {
+            acordos: emAndamento.map(converter),
+            acordosBaixados: emAndamento.length === 0 ? acordos.filter(a => a.total.saldo_centavos === 0).map(converter) : [],
+          }
         })
-        return { cotas, acordos }
+        return { cotas, ...grade }
       })
     }
   } finally {
