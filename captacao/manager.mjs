@@ -5,7 +5,8 @@ import { filtrarWebware, lerCotasWebware } from './webware-nuvem.mjs'
 
 import { interpretarTabela } from './manager-grade.mjs'
 
-const portal = 'https://www.manageradm.com.br/atentum/'
+const portal = 'https://atentum.webware.com.br/'
+const destinoLogin = 'https://www.webware.com.br/bin/login.asp'
 const origem = 'https://atentum-s9.webware.com.br'
 export const alvosManager = JSON.parse(await readFile(new URL('./alvos-manager.json', import.meta.url)))
 const codigo = texto => String(texto).replace(/^0+(?=\d)/, '')
@@ -28,9 +29,10 @@ export async function coletarManager(credenciais, visitar) {
   try {
     await pagina.goto(portal, { waitUntil: 'domcontentloaded' })
     if (new URL(pagina.url()).origin !== new URL(portal).origin) throw Error('Origem do login divergente.')
-    await pagina.locator('input[type=text]:visible').first().fill(credenciais.usuario)
-    await pagina.locator('input[type=password]:visible').first().fill(credenciais.senha)
-    await pagina.getByRole('button', { name: /^Entrar$/i }).click()
+    const formulario = pagina.locator(`form[action="${destinoLogin}"]`)
+    await formulario.locator('#usuario').fill(credenciais.usuario)
+    await formulario.locator('#senha').fill(credenciais.senha)
+    await formulario.getByRole('button', { name: /^acessar$/i }).click()
     await pagina.waitForURL(url => url.origin === origem)
     for (const alvo of alvosManager) {
       await visitar('manager-' + alvo.codigo, alvo.nome, async etapa => {
