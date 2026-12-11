@@ -16,7 +16,7 @@ let falhas = 0
 let visitados = 0
 let banco
 
-async function gravar(codigo, nome, cotas, acordos) {
+async function gravar(codigo, nome, cotas, acordos, acordosBaixados = []) {
   if (!cotas && !Array.isArray(acordos)) return
   const hora = new Date().toISOString()
   await banco.query('begin')
@@ -31,9 +31,17 @@ async function gravar(codigo, nome, cotas, acordos) {
       cotas = undefined
     }
     if (fase && acordos?.length === 0 && antes.acordos?.length) {
-      falhas++
-      console.error(codigo, 'acordos', 'vazio divergente; posição anterior preservada')
-      acordos = undefined
+      const chave = ({ unidade, numero }) => JSON.stringify([unidade, numero])
+      const baixadosPorChave = new Map(acordosBaixados.map(a => [chave(a), a]))
+      const confirmados = antes.acordos.map(a => baixadosPorChave.get(chave(a)))
+      if (confirmados.every(Boolean)) {
+        acordos = confirmados
+        console.info(codigo, 'acordos anteriores com saldo zerado na grade', acordos.length)
+      } else {
+        falhas++
+        console.error(codigo, 'acordos', 'vazio divergente; posição anterior preservada')
+        acordos = undefined
+      }
     }
     if (!cotas && !Array.isArray(acordos)) {
       await banco.query('rollback')
@@ -87,8 +95,8 @@ async function visitar(codigo, nome, coletar) {
     }
   }
   await etapa('captação ou gravação', async () => {
-    const { cotas, acordos } = await coletar(etapa)
-    await gravar(codigo, nome, cotas, acordos)
+    const { cotas, acordos, acordosBaixados } = await coletar(etapa)
+    await gravar(codigo, nome, cotas, acordos, acordosBaixados)
   })
 }
 
