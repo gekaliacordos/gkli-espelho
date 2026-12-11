@@ -58,20 +58,6 @@ export async function coletarManager(credenciais, visitar) {
           mudou.catch(() => {})
           await menu.locator('select[name=Conteudo]').selectOption({ label: 'Acordos Online' })
           const frame = await mudou
-          await frame.getByRole('button', { name: /Consultar|Avançar/i }).first().waitFor()
-          const emAberto = /^(?:Somente\s+)?(?:em\s+)?Abertos?$/i
-          const filtros = frame.locator('select').filter({
-            has: frame.locator('option').filter({ hasText: emAberto }),
-          })
-          if (await filtros.count() === 1) {
-            const filtro = filtros.first()
-            const opcao = filtro.locator('option').filter({ hasText: emAberto })
-            const valor = await opcao.getAttribute('value')
-            if (valor !== null) await filtro.selectOption(valor)
-          } else if (await filtros.count() === 0) {
-            const filtro = frame.getByRole('radio', { name: emAberto })
-            if (await filtro.count() === 1) await filtro.check()
-          }
           await filtrarWebware(frame)
           await frame.getByText(/Total Geral|Não há acordos registrados/i).first().waitFor({ timeout: 75_000 })
           const paginador = frame.locator('select[name=page]')
@@ -79,6 +65,7 @@ export async function coletarManager(credenciais, visitar) {
           if (numeros.length > 200 || new Set(numeros).size !== numeros.length) throw Error('Paginação da Manager inválida.')
           const acordos = []
           const processos = new Set()
+          let relatorioIncluiBaixados
           for (const numero of numeros.length ? numeros : [null]) {
             if (numero !== null && await paginador.inputValue() !== numero) {
               const anterior = await frame.locator('#tableAcordo').innerText()
@@ -99,12 +86,15 @@ export async function coletarManager(credenciais, visitar) {
                 linhas: tabela ? [...tabela.rows].map(r => [...r.cells].map(c => ({ texto: c.innerText.trim(), colspan: c.colSpan }))) : null,
               }
             })
-            if (!leitura.valido || (!leitura.linhas && !leitura.vazio)) {
-              const motivo = leitura.valido ? 'tabela ausente'
-                : leitura.incluiBaixados ? 'recorte aberto e baixado' : 'recorte divergente'
+            if ((!leitura.valido && !leitura.incluiBaixados) || (!leitura.linhas && !leitura.vazio)) {
+              const motivo = leitura.valido || leitura.incluiBaixados ? 'tabela ausente' : 'recorte divergente'
               console.info('manager-' + alvo.codigo, 'grade de acordos', motivo)
               throw Error('Recorte da grade não confirmado.')
             }
+            if (relatorioIncluiBaixados !== undefined && relatorioIncluiBaixados !== leitura.incluiBaixados) {
+              throw Error('Recorte da grade mudou durante a paginação.')
+            }
+            relatorioIncluiBaixados = leitura.incluiBaixados
             if (!leitura.linhas) continue
             let resultados
             try {
@@ -131,7 +121,8 @@ export async function coletarManager(credenciais, visitar) {
               acordos.push(acordo)
             }
           }
-          return acordos.map(a => {
+          const emAndamento = relatorioIncluiBaixados ? acordos.filter(a => a.total.saldo_centavos > 0) : acordos
+          return emAndamento.map(a => {
             const periodo = a.periodo.split(/\s+a\s+/i)
             return {
               unidade: a.bloco + '/' + a.unidade, numero: a.processo, principal: a.valor_principal_centavos,
