@@ -33,7 +33,7 @@ jobs:
     concurrency:
       group: captar-portal-${{ matrix.portal }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.portal == 'manager' && inputs.manager_acordos != '' && 180 || 90 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
