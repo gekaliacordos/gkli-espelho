@@ -42,6 +42,7 @@ jobs:
     outputs:
       alvos: ${{ steps.agenda.outputs.alvos }}
       hflex: ${{ steps.agenda.outputs.hflex }}
+      manager: ${{ steps.agenda.outputs.manager }}
       tem_alvos: ${{ steps.agenda.outputs.tem_alvos }}
     steps:
       - uses: actions/checkout@v4
@@ -67,16 +68,64 @@ jobs:
       AGENTE_HFLEX_USUARIO: ${{ secrets.AGENTE_HFLEX_USUARIO }}
       AGENTE_HFLEX_SENHA: ${{ secrets.AGENTE_HFLEX_SENHA }}
       ESPELHO_HFLEX_DATABASE_URL: ${{ secrets.ESPELHO_HFLEX_DATABASE_URL }}
+  planejar_manager:
+    needs: planejar
+    if: >-
+      !cancelled() && !inputs.prever_agenda &&
+      ((github.event_name == 'schedule' && needs.planejar.outputs.manager != '') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.administradora == 'todas' || inputs.administradora == 'manager')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lotes: ${{ steps.plano.outputs.lotes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: plano
+        run: node captacao/lotes-manager.mjs
+        env:
+          CONDOMINIOS: ${{ github.event_name == 'schedule' && needs.planejar.outputs.manager || (inputs.administradora == 'manager' && inputs.condominio) || '' }}
+  manager:
+    name: Manager (lote ${{ matrix.lote.numero }})
+    needs: planejar_manager
+    if: ${{ !cancelled() && needs.planejar_manager.result == 'success' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        lote: ${{ fromJSON(needs.planejar_manager.outputs.lotes) }}
+    concurrency:
+      group: captar-portal-manager
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome
+      - name: Captar o lote e gravar no Supabase
+        run: node captacao/executar-nuvem.mjs manager "$CONDOMINIOS" ambos
+        env:
+          CONDOMINIOS: ${{ matrix.lote.codigos }}
+          ESPELHO_PRAZO_DOWNLOAD_COTAS: '120000'
+          ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
+          ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
   captar:
     needs: planejar
     if: >-
       !cancelled() && !inputs.prever_agenda &&
       ((github.event_name == 'schedule' && needs.planejar.outputs.tem_alvos == 'true') ||
-      (github.event_name == 'workflow_dispatch' && inputs.administradora != 'hflex'))
+      (github.event_name == 'workflow_dispatch' && inputs.administradora != 'hflex' && inputs.administradora != 'manager'))
     strategy:
       fail-fast: false
       matrix:
-        alvo: ${{ fromJSON(github.event_name == 'schedule' && (needs.planejar.outputs.alvos || '[]') || (inputs.administradora == 'todas' && '[{"portal":"lello"},{"portal":"bbz"},{"portal":"manager"},{"portal":"graiche"},{"portal":"habitacional"},{"portal":"oma"},{"portal":"atipass"},{"portal":"villagua"}]' || format('[{{"portal":"{0}"}}]', inputs.administradora))) }}
+        alvo: ${{ fromJSON(github.event_name == 'schedule' && (needs.planejar.outputs.alvos || '[]') || (inputs.administradora == 'todas' && '[{"portal":"lello"},{"portal":"bbz"},{"portal":"graiche"},{"portal":"habitacional"},{"portal":"oma"},{"portal":"atipass"},{"portal":"villagua"}]' || format('[{{"portal":"{0}"}}]', inputs.administradora))) }}
     concurrency:
       group: captar-portal-${{ matrix.alvo.portal }}
       queue: max
