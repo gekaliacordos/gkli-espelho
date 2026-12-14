@@ -1806,7 +1806,7 @@
       }));
       const conferencia = dados.conferenciaManager;
       const conferenciaGrade = dados.conferenciaVerti ?? dados.conferenciaVillagua ?? dados.conferenciaAtipass;
-      if (!dados.cobertura || dados.acordosCaptadosEm) listar(listas, "Acordos", dados.acordos.filter(a => corresponde(a.unidade)).map(a => {
+      const mostrarAcordoCaptado = a => {
         const linha = [
           a.unidade, "Acordo " + a.numero, ehAcordoJudicial(a) ? "Judicial" : null, a.situacao,
           a.total == null ? null : moeda.format(a.total / 100),
@@ -1818,7 +1818,7 @@
           a.cotasAbertasNoPeriodo?.length ? "Recibos em aberto no período (a conferir) " + a.cotasAbertasNoPeriodo.map(cota => cota.recibo).join(", ") : null,
         ].filter(Boolean).join(" · ");
         const recibos = (a.parcelas ?? []).filter(parcela => parcela.recibo);
-        const detalheGrade = conferenciaGrade?.aplicada || Object.hasOwn(a, "percentualQuitadoPortal");
+        const detalheGrade = ehAcordoJudicial(a) || conferenciaGrade?.aplicada || Object.hasOwn(a, "percentualQuitadoPortal");
         if (!a.composicaoFinanceira && !recibos.length && !detalheGrade && !a.vinculoLegado) return linha;
         const acordo = document.createDocumentFragment();
         acordo.append(linha);
@@ -1834,7 +1834,13 @@
             moeda.format(parcela.valor / 100)].join(" · ")
         ));
         return acordo;
-      }));
+      };
+      if (!dados.cobertura || dados.acordosCaptadosEm) {
+        const acordos = dados.acordos.filter(a => corresponde(a.unidade));
+        listar(listas, "Acordos", acordos.filter(a => !ehAcordoJudicial(a)).map(mostrarAcordoCaptado));
+        const acordosJudiciais = acordos.filter(ehAcordoJudicial);
+        if (acordosJudiciais.length) listar(listas, "Acordos judiciais para conferência", acordosJudiciais.map(mostrarAcordoCaptado));
+      }
       if (conferencia) {
         const dataConsulta = dataHora.format(new Date(conferencia.conferidoEm));
         const fichas = conferencia.fichas.filter(f => corresponde(f.unidade));
@@ -2127,10 +2133,10 @@
       if (ranking.acordos.length) {
         texto(acordos, "p", ranking.acordos.length + " acordo(s) · Saldo informado " + formatarCentavos(ranking.saldoAcordos));
         acordos.append(tabelaRanking(["Unidade", "Nº do acordo", "Recibos vinculados", "Saldo do acordo"],
-          ranking.acordos.map(acordo => [acordo.unidade, String(acordo.numero) + (acordo.judicial ? " · Judicial" : ""),
+          ranking.acordos.map(acordo => [acordo.unidade, String(acordo.numero),
             acordo.recibos.size, acordo.saldo == null ? "Não informado" : formatarCentavos(acordo.saldo)])));
       } else {
-        texto(acordos, "p", "Nenhum acordo em andamento identificado na captação.");
+        texto(acordos, "p", "Nenhum acordo da cobrança comum em andamento nesta captação.");
       }
       detalhe.append(acordos);
 

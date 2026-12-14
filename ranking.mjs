@@ -115,7 +115,8 @@ export function calcularRanking(captacao, regua, { incluirCotasParaPrevia = fals
   if (cotasPendentes) avisos.push(cotasPendentes + ' cota(s) com vínculo de acordo pendente de conferência permanecem no ranking.')
   if (inconsistencias) avisos.push(inconsistencias + ' registro(s) inválido(s) ou divergente(s) exigem conferência na fonte.')
   if (centavos(dados.totalAbertas) && dados.totalAbertas !== saldo) avisos.push('O saldo calculado diverge do total de cotas abertas informado na captação.')
-  const acordosOrdenados = [...acordos.values()].sort((a, b) => ordemUnidade(a.unidade, b.unidade) || ordemUnidade(String(a.numero), String(b.numero)))
+  const acordosOrdenados = [...acordos.values()].filter(acordo => !acordo.judicial)
+    .sort((a, b) => ordemUnidade(a.unidade, b.unidade) || ordemUnidade(String(a.numero), String(b.numero)))
   return {
     posicao, blocos, cotasParaPrevia, acordos: acordosOrdenados, avisos, saldo, unidades: unidades.size,
     quantidade: soma(blocos, 'quantidade'), excluidas, saldoExcluido, saldoFonte: dados.totalAbertas,
