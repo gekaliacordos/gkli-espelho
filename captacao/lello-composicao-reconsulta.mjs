@@ -2,13 +2,18 @@ import { constants, createCipheriv, publicEncrypt, randomBytes } from 'node:cryp
 import { gzipSync } from 'node:zlib';
 import { coletarEspelhoLello } from './lello.mjs';
 import { alvosLello } from './alvos-lello.mjs';
-import { abrirBanco } from './executar.mjs';
 
 const origem = 'https://portal.lellocondominios.com.br';
 const buscaPath = '/acob/buscaAcordo.jsp';
 const acao = '/acob/servlet/BuscaAcordo';
 const alvo = alvosLello.find(item => item.codigo === process.argv[2]);
-const selecao = String(process.argv[3] ?? '').split(',').filter(p => /^\d+$/.test(p)).map(Number);
+const alvoFechamento = '100016:1417750 100018:1414830 100066:1412898 200003:1414871 200042:1410246 200042:1420646 200044:1412548 200064:1410943 300002:1416410 400004:1417531 400006:1411636 400042:1387455 400046:1411538 400073:1418111 500012:1419952 500016:1410258 500036:1415922 500044:1415814 500057:1412155 500096:1417784 600037:1415932 600042:1412100 600052:1411859 600068:1416751 600071:1411550'.split(' ').map(par => {
+  const [unidade, numero] = par.split(':');
+  return { unidade, numero };
+});
+const grupo = process.argv[3];
+const acordos = grupo === '0,26,27,35,36' ? alvoFechamento.slice(0, 13)
+  : grupo === '48,49,50,53,54' ? alvoFechamento.slice(13) : [];
 const pausa = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizar = valor => String(valor ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
 const campos = {
@@ -152,46 +157,17 @@ async function coletar(pagina, contexto, acordos) {
   return fichas;
 }
 
-async function alvosAtivos() {
-  const db = await abrirBanco(process.env.ESPELHO_DATABASE_URL);
-  try {
-    const r = await db.query(`
-      with recente as (
-        select dados, captado_em from public.captacoes
-        where codigo_condominio=$1 and administradora_chave='lello' order by captado_em desc,id desc limit 1
-      ), base as (
-        select a, ord, captado_em,
-          translate(lower(trim(coalesce(a->>'situacao',a->>'status',''))),'áàãâéêíóôõúüç','aaaaeeiooouuc') s,
-          case when jsonb_typeof(a->'saldo')='number' then (a->>'saldo')::numeric end saldo
-        from recente cross join lateral jsonb_array_elements(coalesce(dados->'acordos','[]')) with ordinality v(a,ord)
-      )
-      select distinct on(a->>'unidade',a->>'numero') a->>'numero' numero,a->>'unidade' unidade,
-        a->>'situacao' statusEspelho, captado_em
-      from base where coalesce(a->>'unidade','')<>'' and a->>'numero' ~ '^[0-9]+$' and a->>'numero'<>'0'
-        and s !~ 'quitad|cancelad|encerrad|rompid|quebrad|liquidad|rescindid|renegociad|inativ|acordo pago'
-        and (saldo>0 or ((saldo is null or saldo<0) and s ~ 'ativ|andamento|vigent|abert|atras|pendente|efetivad|firmad'))
-      order by a->>'unidade',a->>'numero',ord desc
-    `, [alvo.codigo]);
-    return r.rows;
-  } finally { await db.end(); }
-}
-
 function publicar(payload) {
   const chave = randomBytes(32), iv = randomBytes(12);
   const cifra = createCipheriv('aes-256-gcm', chave, iv);
   const dados = Buffer.concat([cifra.update(gzipSync(JSON.stringify(payload))), cifra.final()]);
-  const envelope = Buffer.concat([publicEncrypt({ key: Buffer.from(process.env.PUBLIC_RESULT_KEY, 'base64'),
+  const envelope = Buffer.concat([publicEncrypt({ key: Buffer.from('LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUFyaHREa2YrMU95MXM3TmZYTVExeAoyTjYzVzBuTjU1SkJwN2NhbGpMZnpyN1JaVWQzUk8wNVBlSVdCUG9ycFF2cTZBUlZkSHhMcmFzRGJ5T3hzMWJmCmo3eEFablZmTmNuZnJPWU5PbklBU2hPOWpVZm8yNjF6NlVQSWdNbHZNYTgwYVJ3d1N2MG8zR2dqbUtpTDVadkgKb0hoZU5pQjJjQVVNTUdKMUdDWUtITjRvY1Zvb09EYnAxaVdiUTNPbHNURE1HZnVqZmU2Zmk5Z2plSkp1ZTloUwp2eUF1cytGQXZnc1J4K0hzRDNBaEtpcjFIU1BaY2d5QnRxd2RNS0JEdjJDK05nZjBTVXZhQ1lJVWE1cVVmZG1jClNQRHBvS3MyMjRySmhxeEtMWW1kOHZCMDlqanpBbERDekowTnFuZ1pVQXJldE0xNHpyT1BGNHM0bnoxOG55UlkKRVdsbW4zYmNOZmNWanBKVkRPM1hwNU1OcmZSMTNkakdJRnFtZW52cDVDKzFsM3dWek04Y0dYQjhkd3d2ZzdTMQp5UGhObVlueEE5cEtySjBuaU9DSFVjanVZTGxDN3I0RlJZNWx4N3ZLTEw2S291MFRaWk9hRWxQTFg4NjJpckxCCkhnQW5UWkxJcjBkL3lOamxuakc1S0dGd084Q2pwU0d6MDBmUElGMzN4L2VYQWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==', 'base64'),
     padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, chave), iv, cifra.getAuthTag(), dados]).toString('base64');
   for (let i = 0; i < envelope.length; i += 2000) console.log('LELLO_FIN_' + (i / 2000) + '=' + envelope.slice(i, i + 2000));
 }
 
 try {
-  if (!alvo) throw Error('Alvo indisponível');
-  const ativos = await alvosAtivos();
-  if (!selecao.length || new Set(selecao).size !== selecao.length || selecao.some(i => !ativos[i])) {
-    throw Error('Seleção de reconsulta indisponível');
-  }
-  const acordos = selecao.map(i => ativos[i]);
+  if (alvo?.codigo !== '63004' || !acordos.length) throw Error('Seleção de reconsulta indisponível');
   console.log('Acordos selecionados:', acordos.length);
   const perfis = JSON.parse(Buffer.from(process.env.ESPELHO_PORTAIS_B64, 'base64')).lello;
   const perfil = perfis[alvo.perfil];
