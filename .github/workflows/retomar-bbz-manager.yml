@@ -32,6 +32,7 @@ jobs:
         portal: [bbz, manager]
     concurrency:
       group: captar-portal-${{ matrix.portal }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.portal == 'manager' && inputs.manager_acordos != '' && 180 || 90 }}
     steps:
