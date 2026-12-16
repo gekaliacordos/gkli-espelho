@@ -121,10 +121,16 @@ try {
     for (const a of alvos) {
       const perfil = credenciais[a.perfil]
       const senhaPadrao = a.perfil === 'PADRAO' && process.env.LELLO_PADRAO_SENHA
-      const senha = senhaPadrao || perfil?.senha
-      if (!perfil?.usuario || !senha) { falhas++; console.error(a.codigo, 'credencial indisponível'); continue }
+      const usuarioSafira = a.perfil === 'SAFIRA' && process.env.LELLO_SAFIRA_USUARIO
+      const senhaSafira = a.perfil === 'SAFIRA' && process.env.LELLO_SAFIRA_SENHA
+      if (Boolean(usuarioSafira) !== Boolean(senhaSafira)) {
+        falhas++; console.error(a.codigo, 'credencial dedicada incompleta'); continue
+      }
+      const usuario = usuarioSafira || perfil?.usuario
+      const senha = senhaSafira || senhaPadrao || perfil?.senha
+      if (!usuario || !senha) { falhas++; console.error(a.codigo, 'credencial indisponível'); continue }
       const prefixo = a.perfil === 'PADRAO' ? 'AGENTE_LELLO' : 'AGENTE_LELLO_' + a.perfil
-      falhas += await executarAlvos([a], { ESPELHO_DATABASE_URL: url, [prefixo + '_USUARIO']: perfil.usuario, [prefixo + '_SENHA']: senha })
+      falhas += await executarAlvos([a], { ESPELHO_DATABASE_URL: url, [prefixo + '_USUARIO']: usuario, [prefixo + '_SENHA']: senha })
     }
   } else {
     if (!credenciais.usuario || !credenciais.senha) throw Error('Credencial ausente.')

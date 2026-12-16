@@ -55,7 +55,9 @@ export async function executarAlvos(alvos, env, log = console.log) {
           'Condomínio do portal diverge do cadastro.',
         ])
         const motivo = mensagemPortal.has(erro.message) ? erro.message
-          : erro.code === 'SCANNER_AUTH_RECUSADA' ? 'Acesso recusado ou exige verificação humana.'
+          : erro.message === 'Login Lello exige revisão: verificacao_humana.' ? 'A Lello exige verificação humana.'
+          : erro.message === 'Login Lello exige revisão: recusado.' ? 'A Lello recusou o login.'
+          : erro.code === 'SCANNER_AUTH_RECUSADA' ? 'A autenticação não foi confirmada.'
           : erro.constructor.name === 'FalhaTemporariaLello' ? 'Portal temporariamente indisponível.'
           : 'Confira o portal e a configuração.'
         log(alvo.nome + ' · falhou na ' + etapa + '. ' + motivo)
