@@ -1,0 +1,97 @@
+name: Keila Safira - primeiro lote de cobrança
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keila-primeiro-lote-safira.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '5,35 19,20 16 12 *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keila-primeiro-lote-safira
+  cancel-in-progress: false
+
+jobs:
+  conferir-fila:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: keila-safira
+    outputs:
+      pendente: ${{ steps.pendencia.outputs.pendente }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verificar acesso à fila e à conta da Keila
+        if: github.event_name != 'schedule'
+        run: node keila/enviar-primeiro-lote-safira.mjs --diagnostico
+        env:
+          KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
+          KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
+          KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID || '5eaaf6fd-9b44-4890-8c45-ad6112f7e900' }}
+          KEILA_GRAPH_CLIENT_SECRET: ${{ secrets.KEILA_GRAPH_CLIENT_SECRET }}
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
+      - name: Conferir se o primeiro lote está no horário de envio
+        id: pendencia
+        if: github.event_name == 'schedule'
+        run: node keila/enviar-primeiro-lote-safira.mjs --pendencia >> "$GITHUB_OUTPUT"
+        env:
+          KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
+
+  captar-safira:
+    needs: conferir-fila
+    if: needs.conferir-fila.outputs.pendente == 'true'
+    concurrency:
+      group: captar-portal-lello
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    outputs:
+      iniciada_em: ${{ steps.captacao.outputs.iniciada_em }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome
+      - name: Atualizar cotas e acordos do Safira
+        id: captacao
+        run: |
+          date -u '+iniciada_em=%Y-%m-%dT%H:%M:%SZ' >> "$GITHUB_OUTPUT"
+          node captacao/executar.mjs Safira
+        env:
+          ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
+          AGENTE_LELLO_SAFIRA_USUARIO: ${{ secrets.LELLO_SAFIRA_USUARIO }}
+          AGENTE_LELLO_SAFIRA_SENHA: ${{ secrets.LELLO_SAFIRA_SENHA }}
+
+  enviar-primeiro-lote:
+    needs: captar-safira
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    environment: keila-safira
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Revalidar e enviar somente as mensagens aprovadas
+        run: node keila/enviar-primeiro-lote-safira.mjs --enviar
+        env:
+          SAFIRA_INICIO_CAPTACAO: ${{ needs.captar-safira.outputs.iniciada_em }}
+          KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
+          KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
+          KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID || '5eaaf6fd-9b44-4890-8c45-ad6112f7e900' }}
+          KEILA_GRAPH_CLIENT_SECRET: ${{ secrets.KEILA_GRAPH_CLIENT_SECRET }}
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt

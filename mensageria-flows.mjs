@@ -33,6 +33,25 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
   const secao = criar("section", "", destino);
   secao.className = "flows-safira";
   criar("h3", "Flows do Safira", secao);
+  const agendaReal = administrador ? criar("p", "", secao) : null;
+  if (agendaReal) agendaReal.setAttribute("role", "status");
+
+  async function carregarAgendaReal() {
+    if (!agendaReal) return;
+    try {
+      const lote = await rpc("mensageria_status_primeiro_lote_safira", {});
+      if (!lote || token !== obterToken()) return;
+      const contagens = [
+        [lote.agendados, "na fila"], [lote.aceitos, "aceitos pelo servidor de e-mail"],
+        [lote.impedidos, "retidos"], [lote.conferir, "a conferir"], [lote.expirados, "expirados"],
+      ].filter(([total]) => total > 0).map(([total, estado]) => total + " " + estado);
+      agendaReal.textContent = "Primeiro lote de e-mails da Keila · " +
+        dataHora.format(new Date(lote.agenda)) + " (São Paulo) · " + contagens.join(" · ");
+    } catch {
+      if (token === obterToken()) agendaReal.textContent = "A agenda do primeiro lote está indisponível.";
+    }
+  }
+
   criar("p", "Piloto simulado · E-mail e WhatsApp usam destinos fictícios.", secao);
 
   const controles = criar("div", "", secao);
@@ -176,7 +195,8 @@ export function montarFlowsSafira({ destino, token, obterToken, consultar, rpc, 
     aviso.textContent = "Flow preparado. Abra o item na fila para revisar as mensagens.";
     await carregar();
   });
-  tentar(atualizar, () => Promise.all([carregar(), carregarTestesReais()]));
+  tentar(atualizar, () => Promise.all([carregar(), carregarTestesReais(), carregarAgendaReal()]));
+  void carregarAgendaReal();
   void carregar().catch(() => { aviso.textContent = "A fila do piloto está indisponível."; });
   void carregarTestesReais().catch(() => {
     if (painelReal && token === obterToken()) painelReal.textContent = "Não foi possível consultar o teste real.";

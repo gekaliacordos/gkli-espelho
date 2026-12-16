@@ -243,6 +243,7 @@
     <p id="status-sessao" role="status"></p>
   </main>
   <script type="module">
+    import { textoEmailCobranca } from "./mensageria-email.mjs";
     import { agruparCotas, calcularSimulacao, chaveRecibo, cotasQuitadasPorAcordo, cotasVinculadasPorSituacao, dataCivilValida, hojeEmSaoPaulo, lerValorMonetario, localizarCadastro, somarDias, statusCota, validarParcelasEditadas } from "./simulacao.mjs";
     import { logoGenske, mosaicoGenske } from "./ranking-identidade-genske.mjs";
     import { acordoEmAndamento, calcularRanking, ehAcordoJudicial, lerReguaRanking } from "./ranking.mjs";
@@ -2197,26 +2198,11 @@
         const painel = adicionar(artigo, "details", "");
         painel.className = "ranking-secao";
         adicionar(painel, "summary", unidade + " · " + cotas.length + " cota(s) · " + (emails.join(", ") || "Sem e-mail válido"));
-        const assuntoPadrao = "Cotas condominiais em aberto – " + captura.condominio + " – Unidade " + unidade;
         painel.append(tabelaRanking(["Recibo", "Vencimento", "Saldo na captação"], cotas.map(cota =>
           [String(cota.recibo), cota.vencimento.split("-").reverse().join("/"), formatarCentavos(cota.saldo)])));
-        const linhas = cotas.map(cota => "• Vencimento " + cota.vencimento.split("-").reverse().join("/") + " – " + formatarCentavos(cota.saldo));
-        const corpoPadrao = [
-          "Olá,",
-          "Na posição de " + dataHora.format(new Date(captura.captado_em)) + ", constavam em aberto as seguintes cotas do condomínio " + captura.condominio + ", unidade " + unidade + ":",
-          ...linhas,
-          "Total na data da consulta: " + formatarCentavos(cotas.reduce((total, cota) => total + cota.saldo, 0)) + ".",
-          "Se você já pagou, pode desconsiderar este aviso. Para consultar o valor atualizado ou verificar opções de regularização, responda a este e-mail.",
-          "Equipe de cobrança GKLI",
-        ].join("\n\n");
-        const variaveis = {
-          condominio: captura.condominio, unidade, cotas: linhas.join("\n"),
-          total: formatarCentavos(cotas.reduce((total, cota) => total + cota.saldo, 0)),
-          data: dataHora.format(new Date(captura.captado_em)),
-        };
-        const preencher = modelo => modelo.replace(/\{\{(condominio|unidade|cotas|total|data)\}\}/g, (_, chave) => variaveis[chave]);
-        adicionar(painel, "p", "Assunto: " + preencher(selecao.modelo?.assunto || assuntoPadrao));
-        const mensagem = adicionar(painel, "p", preencher(selecao.modelo?.corpo || corpoPadrao));
+        const email = textoEmailCobranca(captura, unidade, cotas, formatarCentavos, selecao.modelo);
+        adicionar(painel, "p", "Assunto: " + email.assunto);
+        const mensagem = adicionar(painel, "p", email.corpo);
         mensagem.style.whiteSpace = "pre-wrap";
       }
       resumo.textContent = exibidas.length + " cota(s) na janela de cobrança · " + comDestinatario + " unidade(s) com e-mail · " + (grupos.size - comDestinatario) + " sem e-mail válido";
