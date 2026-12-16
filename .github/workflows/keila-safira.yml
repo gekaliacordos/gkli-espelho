@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '12,42 * * * *'
+    - cron: '12 */2 * * *'
 permissions:
   contents: read
 concurrency:
