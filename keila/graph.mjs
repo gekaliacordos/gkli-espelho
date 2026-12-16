@@ -156,7 +156,9 @@ export async function abrirEnvioKeila(env) {
   } catch {
     return null
   }
-  if (!Array.isArray(roles) || !roles.includes('Mail.Send')) return null
+  // A função Application Mail.Send do Exchange RBAC é aplicada à caixa e
+  // não consta no token. Uma permissão Entra de envio no token seria aditiva.
+  if (Array.isArray(roles) && roles.includes('Mail.Send')) return null
   const headers = { Authorization: 'Bearer ' + token, Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
   const mensagens = origem + '/v1.0/users/' + caixa + '/messages/'
   return {

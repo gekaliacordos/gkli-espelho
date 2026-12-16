@@ -5,6 +5,10 @@ on:
     paths: ['.github/workflows/keila-safira.yml']
   workflow_dispatch:
     inputs:
+      testar_envio:
+        description: Enviar uma mensagem de teste somente para o e-mail do Júlio
+        type: boolean
+        default: false
       somente_graph:
         description: Validar acesso à Caixa de Entrada sem importar mensagens
         type: boolean
@@ -25,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verificar-graph:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.somente_graph))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.somente_graph && !inputs.testar_envio))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: keila-safira
@@ -46,14 +50,14 @@ jobs:
               await verificarGraph(process.env);
               console.log("Acesso à Caixa de Entrada confirmado.");
               const envio = await abrirEnvioKeila(process.env);
-              console.log(envio ? "O token do Graph inclui Mail.Send." : "O token do Graph não inclui Mail.Send.");
+              console.log(envio ? "Token sem Mail.Send global. Permissão da caixa exige teste separado." : "Token incompatível com a configuração de envio restrita.");
             } catch (erro) {
               console.error(/^graph_http_[0-9]+$/.test(erro.message) ? erro.message : "Falha no diagnóstico Graph.");
               process.exitCode = 1;
             }
           '
   piloto:
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.somente_graph) || (github.event_name == 'schedule' && (vars.KEILA_GRAPH_ATIVO != 'false' || vars.KEILA_PROCESSAMENTO_ATIVO != 'false')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.somente_graph && !inputs.testar_envio) || (github.event_name == 'schedule' && (vars.KEILA_GRAPH_ATIVO != 'false' || vars.KEILA_PROCESSAMENTO_ATIVO != 'false')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: keila-safira
@@ -61,7 +65,7 @@ jobs:
       KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO || 'true' }}
       KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO || 'true' }}
       KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' && !inputs.sincronizar }}
-      KEILA_ENVIO_ATIVO: ${{ vars.KEILA_ENVIO_ATIVO || 'true' }}
+      KEILA_ENVIO_ATIVO: 'false'
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
       KEILA_GRAPH_DESDE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.sincronizar && inputs.desde) || vars.KEILA_GRAPH_DESDE || '2026-11-28T20:51:21Z' }}
       KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
@@ -81,3 +85,34 @@ jobs:
         env:
           ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
+
+  testar-envio:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.testar_envio && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: keila-safira
+    env:
+      KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
+      KEILA_GRAPH_CLIENT_ID: ${{ vars.KEILA_GRAPH_CLIENT_ID || '5eaaf6fd-9b44-4890-8c45-ad6112f7e900' }}
+      KEILA_GRAPH_CLIENT_SECRET: ${{ secrets.KEILA_GRAPH_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Testar envio sem dados de moradores
+        run: |
+          node --input-type=module -e '
+            import { abrirEnvioKeila } from "./keila/graph.mjs";
+            try {
+              const envio = await abrirEnvioKeila(process.env);
+              if (!envio) throw Error();
+              const aceito = await envio.enviar("julio.baia@gekali.com.br", "Teste da Keila no Safira",
+                "Olá, Júlio. Esta é uma mensagem de teste da caixa da Keila pelo Microsoft Graph. Nenhum dado de morador foi usado.");
+              if (!aceito) throw Error();
+              console.log("Graph aceitou o envio de teste.");
+            } catch {
+              console.error("O Graph não confirmou o envio de teste.");
+              process.exitCode = 1;
+            }
+          '

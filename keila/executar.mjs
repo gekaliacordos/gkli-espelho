@@ -160,7 +160,7 @@ async function main(env) {
       console.log('Leitura da Keila e atualização do cursor concluídas.')
     }
     if (env.KEILA_PROCESSAMENTO_ATIVO === 'true') {
-      const envio = env.KEILA_ENVIO_ATIVO !== 'false' && env.KEILA_GRAPH_ATIVO === 'true'
+      const envio = env.KEILA_ENVIO_ATIVO === 'true' && env.KEILA_GRAPH_ATIVO === 'true'
         ? await abrirEnvioKeila(env).catch(() => null) : null
       console.log(envio ? 'Transporte de resposta do Safira habilitado.' : 'Transporte de resposta indisponível. Atendimento em revisão.')
       await coletar(banco, env, null, envio)
