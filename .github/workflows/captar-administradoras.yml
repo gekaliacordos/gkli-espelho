@@ -149,3 +149,4 @@ jobs:
           CONDOMINIO: ${{ matrix.alvo.codigos || inputs.condominio }}
           ESPELHO_DATABASE_URL: ${{ secrets.ESPELHO_COLETORES_DATABASE_URL }}
           ESPELHO_PORTAIS_B64: ${{ secrets.ESPELHO_PORTAIS_V2 }}
+          LELLO_PADRAO_SENHA: ${{ matrix.alvo.portal == 'lello' && secrets.LELLO_PADRAO_SENHA || '' }}

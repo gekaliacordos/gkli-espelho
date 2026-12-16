@@ -120,9 +120,11 @@ try {
     if (!alvos.length) throw Error('Alvo ausente.')
     for (const a of alvos) {
       const perfil = credenciais[a.perfil]
-      if (!perfil?.usuario || !perfil?.senha) { falhas++; console.error(a.codigo, 'credencial indisponível'); continue }
+      const senhaPadrao = a.perfil === 'PADRAO' && process.env.LELLO_PADRAO_SENHA
+      const senha = senhaPadrao || perfil?.senha
+      if (!perfil?.usuario || !senha) { falhas++; console.error(a.codigo, 'credencial indisponível'); continue }
       const prefixo = a.perfil === 'PADRAO' ? 'AGENTE_LELLO' : 'AGENTE_LELLO_' + a.perfil
-      falhas += await executarAlvos([a], { ESPELHO_DATABASE_URL: url, [prefixo + '_USUARIO']: perfil.usuario, [prefixo + '_SENHA']: perfil.senha })
+      falhas += await executarAlvos([a], { ESPELHO_DATABASE_URL: url, [prefixo + '_USUARIO']: perfil.usuario, [prefixo + '_SENHA']: senha })
     }
   } else {
     if (!credenciais.usuario || !credenciais.senha) throw Error('Credencial ausente.')
