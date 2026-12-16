@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths: ['.github/workflows/keila-primeiro-lote-safira.yml']
   workflow_dispatch:
+    inputs:
+      retomar_fila:
+        description: Retomar o lote já agendado, se houver mensagens pendentes dentro da janela
+        type: boolean
+        default: false
   schedule:
     - cron: '5,35 19,20 16 12 *'
 
@@ -30,7 +35,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verificar acesso à fila e à conta da Keila
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && !inputs.retomar_fila
         run: node keila/enviar-primeiro-lote-safira.mjs --diagnostico
         env:
           KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
@@ -40,7 +45,7 @@ jobs:
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/keila/supabase-ca.crt
       - name: Conferir se o primeiro lote está no horário de envio
         id: pendencia
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.retomar_fila
         run: node keila/enviar-primeiro-lote-safira.mjs --pendencia >> "$GITHUB_OUTPUT"
         env:
           KEILA_DATABASE_URL: ${{ secrets.KEILA_DATABASE_URL }}
@@ -75,7 +80,7 @@ jobs:
 
   enviar-primeiro-lote:
     needs: captar-safira
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || inputs.retomar_fila
     runs-on: ubuntu-latest
     timeout-minutes: 28
     environment: keila-safira
