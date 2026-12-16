@@ -65,7 +65,7 @@ jobs:
       KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO || 'true' }}
       KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO || 'true' }}
       KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' && !inputs.sincronizar }}
-      KEILA_ENVIO_ATIVO: 'false'
+      KEILA_ENVIO_ATIVO: 'true'
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
       KEILA_GRAPH_DESDE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.sincronizar && inputs.desde) || vars.KEILA_GRAPH_DESDE || '2026-11-28T20:51:21Z' }}
       KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}
