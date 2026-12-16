@@ -161,18 +161,21 @@ export async function abrirEnvioKeila(env) {
   if (Array.isArray(roles) && roles.includes('Mail.Send')) return null
   const headers = { Authorization: 'Bearer ' + token, Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
   const mensagens = origem + '/v1.0/users/' + caixa + '/messages/'
+  async function enviar(destino, assunto, texto) {
+    const resposta = await fetch(origem + '/v1.0/users/' + caixa + '/sendMail', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25_000),
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { subject: assunto,
+        body: { contentType: 'Text', content: texto },
+        toRecipients: [{ emailAddress: { address: destino } }] } }),
+    })
+    return resposta.status === 202
+  }
+
   return {
     ler: id => json(mensagens + encodeURIComponent(id) +
       '?$select=id,from,sender,replyTo,subject,receivedDateTime,uniqueBody,hasAttachments,isDraft,internetMessageHeaders', { headers }),
-    enviar: async (destino, assunto, texto) => {
-      const resposta = await fetch(origem + '/v1.0/users/' + caixa + '/sendMail', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25_000),
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: { subject: 'Re: ' + assunto,
-          body: { contentType: 'Text', content: texto },
-          toRecipients: [{ emailAddress: { address: destino } }] } }),
-      })
-      return resposta.status === 202
-    },
+    enviar: (destino, assunto, texto) => enviar(destino, 'Re: ' + assunto, texto),
+    enviarAviso: enviar,
   }
 }
