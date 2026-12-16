@@ -80,3 +80,18 @@ test('pendência do Safira gera cotas, parcelas pagas e a pagar com posição re
   assert.match(prepararPendencia(antiga, { ...base, consultadoEm: agora }, agora).motivo, /conciliadas/)
   assert.match(prepararPendencia(antiga, { ...base, acordos: [] }, agora).motivo, /Divergência/)
 })
+
+test('autonomia aceita só pedidos de posição e remetente autenticado da unidade', async () => {
+  const { pedidoAutonomo } = await import('./autonomia.mjs')
+  const pedido = { unidade: '200077', remetente: 'morador@example.com' }
+  const from = { emailAddress: { address: pedido.remetente } }
+  const item = { subject: 'Safira - parcelas do acordo', from, sender: from, isDraft: false, hasAttachments: false,
+    uniqueBody: { contentType: 'text', content: 'Gostaria de consultar as parcelas do acordo da unidade 200077.' },
+    internetMessageHeaders: [{ name: 'Authentication-Results', value: 'mx; dmarc=pass action=none header.from=example.com;' }] }
+  assert.equal(pedidoAutonomo(item, pedido), true)
+  assert.equal(pedidoAutonomo(item, { ...pedido, unidade: '200076' }), false)
+  assert.equal(pedidoAutonomo({ ...item, internetMessageHeaders: [] }, pedido), false)
+  assert.equal(pedidoAutonomo({ ...item, replyTo: [mensagem.from] }, pedido), false)
+  assert.equal(pedidoAutonomo({ ...item, uniqueBody: { ...item.uniqueBody,
+    content: item.uniqueBody.content + ' Quero uma proposta.' } }, pedido), false)
+})

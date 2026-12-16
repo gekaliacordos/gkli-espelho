@@ -717,14 +717,16 @@
         });
         if (token !== accessToken) return;
         painel.replaceChildren();
-        const emRevisao = filas.filter(caso => caso.estado === "revisao").length;
+        const respostaAceita = caso => caso.solicitado?.startsWith("Resposta automática aceita pelo Graph.");
+        const precisaRevisao = caso => caso.estado === "revisao" && !respostaAceita(caso);
+        const emRevisao = filas.filter(precisaRevisao).length;
         if (emRevisao) {
           const aviso = document.createElement("p");
           aviso.className = "estado-destaque";
           aviso.textContent = emRevisao + (emRevisao === 1 ? " atendimento em revisão" : " atendimentos em revisão");
           painel.append(aviso);
         }
-        const itens = [...filas].sort((a, b) => Number(b.estado === "revisao") - Number(a.estado === "revisao")).map(caso => {
+        const itens = [...filas].sort((a, b) => Number(precisaRevisao(b)) - Number(precisaRevisao(a))).map(caso => {
           const ficha = document.createDocumentFragment();
           const cabecalho = document.createElement("strong");
           cabecalho.textContent = caso.assunto;
@@ -736,8 +738,8 @@
               .replace("Cotas e parcelas conferidas no Espelhar.", "Cotas e parcelas conferidas no Reflex.")
           ].filter(Boolean).join(" · ");
           const estado = document.createElement("span");
-          estado.className = caso.estado === "revisao" ? "estado-destaque" : "estado-neutro";
-          estado.textContent = caso.estado === "coleta" ? "Aguardando coleta" : "Em revisão";
+          estado.className = precisaRevisao(caso) ? "estado-destaque" : "estado-neutro";
+          estado.textContent = respostaAceita(caso) ? "Envio aceito pelo Graph" : precisaRevisao(caso) ? "Em revisão" : "Aguardando coleta";
           ficha.append(estado, " ", cabecalho, dados);
           if (caso.rascunho) {
             const texto = document.createElement("textarea");

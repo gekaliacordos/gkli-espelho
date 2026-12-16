@@ -1,5 +1,8 @@
 name: Keila Safira
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keila-safira.yml']
   workflow_dispatch:
     inputs:
       somente_graph:
@@ -22,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verificar-graph:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.somente_graph
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.somente_graph))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: keila-safira
@@ -38,10 +41,12 @@ jobs:
       - name: Verificar acesso de leitura
         run: |
           node --input-type=module -e '
-            import { verificarGraph } from "./keila/graph.mjs";
+            import { abrirEnvioKeila, verificarGraph } from "./keila/graph.mjs";
             try {
               await verificarGraph(process.env);
               console.log("Acesso à Caixa de Entrada confirmado.");
+              const envio = await abrirEnvioKeila(process.env);
+              console.log(envio ? "O token do Graph inclui Mail.Send." : "O token do Graph não inclui Mail.Send.");
             } catch (erro) {
               console.error(/^graph_http_[0-9]+$/.test(erro.message) ? erro.message : "Falha no diagnóstico Graph.");
               process.exitCode = 1;
@@ -56,6 +61,7 @@ jobs:
       KEILA_GRAPH_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_GRAPH_ATIVO || 'true' }}
       KEILA_PROCESSAMENTO_ATIVO: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.KEILA_PROCESSAMENTO_ATIVO || 'true' }}
       KEILA_HOMOLOGACAO: ${{ github.event_name == 'workflow_dispatch' && !inputs.sincronizar }}
+      KEILA_ENVIO_ATIVO: ${{ vars.KEILA_ENVIO_ATIVO || 'true' }}
       KEILA_PORTAL_ATIVO: ${{ vars.KEILA_PORTAL_ATIVO }}
       KEILA_GRAPH_DESDE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.sincronizar && inputs.desde) || vars.KEILA_GRAPH_DESDE || '2026-11-28T20:51:21Z' }}
       KEILA_GRAPH_TENANT_ID: ${{ vars.KEILA_GRAPH_TENANT_ID || 'gekali.onmicrosoft.com' }}

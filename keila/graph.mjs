@@ -1,3 +1,5 @@
+import { assuntoAutonomo } from './autonomia.mjs'
+
 const caixa = 'keila@gekali.com.br'
 const pasta = '/v1.0/users/' + caixa + '/mailFolders/inbox/messages'
 const prefixo = pasta + '/delta'
@@ -39,7 +41,7 @@ export function triar(item, desde) {
   const assuntoNormalizado = assunto.normalize('NFD').replace(/\p{Diacritic}/gu, '')
   const judicial = /\bjudici|processo|cojur|citacao|execucao|ajuiz|peticao|oficial de justica|pre.distribuicao/i.test(texto)
   const pendencia = /\b(?:pendencias?|regularizacao)\b/i.test(assuntoNormalizado)
-  const simples = item.hasAttachments === false && !judicial && (pendencia ||
+  const simples = item.hasAttachments === false && !judicial && (pendencia || (assuntoAutonomo(assunto) && /parcelas do acordo/i.test(assunto) && !/proposta|renegoci|parcelar|aceito/i.test(texto)) ||
     (/\b(saldo|cotas?|debitos?)\b/i.test(assuntoNormalizado) &&
     !/acordo|boleto|pagamento|comprovante|parcel|anexo|renegoci|multa|proposta|aceito/i.test(texto)))
   const acompanhamento = item.hasAttachments === false &&
@@ -143,4 +145,32 @@ export async function lerRespostaTesteSafira(env) {
     respostas.push({ id: item.id, recebido: item.receivedDateTime, corpo: mensagem.uniqueBody.content.trim().slice(0, 8000) })
   }
   return respostas
+}
+
+// O envio parte da caixa da Keila e usa exclusivamente o remetente conferido.
+export async function abrirEnvioKeila(env) {
+  const token = await tokenGraph(env)
+  let roles
+  try {
+    roles = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).roles
+  } catch {
+    return null
+  }
+  if (!Array.isArray(roles) || !roles.includes('Mail.Send')) return null
+  const headers = { Authorization: 'Bearer ' + token, Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
+  const mensagens = origem + '/v1.0/users/' + caixa + '/messages/'
+  return {
+    ler: id => json(mensagens + encodeURIComponent(id) +
+      '?$select=id,from,sender,replyTo,subject,receivedDateTime,uniqueBody,hasAttachments,isDraft,internetMessageHeaders', { headers }),
+    enviar: async (destino, assunto, texto) => {
+      const resposta = await fetch(origem + '/v1.0/users/' + caixa + '/sendMail', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25_000),
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: { subject: 'Re: ' + assunto,
+          body: { contentType: 'Text', content: texto },
+          toRecipients: [{ emailAddress: { address: destino } }] } }),
+      })
+      return resposta.status === 202
+    },
+  }
 }
