@@ -85,10 +85,13 @@ export async function coletarEspelhoLello({ codigo, nome, busca = nome, usuario,
     const padrao = new RegExp(`^\\s*${codigo}\\s*-`)
     if (!padrao.test(await botao.innerText())) {
       await botao.click()
-      await pagina.locator('.dropdown.open input[name=search]:visible').first().fill(codigo)
-      const buscar = pagina.locator('.dropdown.open').getByText('Buscar', { exact: true }).filter({ visible: true })
-      if (await buscar.count()) await buscar.first().click()
-      const opcao = pagina.locator('.dropdown.open a').filter({ hasText: padrao }).filter({ visible: true })
+      const carteira = pagina.locator('.dropdown.open')
+      const opcao = carteira.locator('a:visible').filter({ hasText: padrao })
+      if (!await opcao.count()) {
+        await carteira.locator('input[name=search]:visible').first().fill(codigo)
+        const buscar = carteira.getByText('Buscar', { exact: true }).filter({ visible: true })
+        if (await buscar.count()) await buscar.first().click()
+      }
       await opcao.click()
       await pagina.waitForFunction(cod => [...document.querySelectorAll('button')].some(b => b.innerText.trim().startsWith(`${cod} -`)), codigo)
     }
